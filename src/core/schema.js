@@ -266,8 +266,9 @@ export const Schema = {
       date,
       currency,
       dolar: FX_DOLAR_TYPES.includes(src.dolar) ? src.dolar : "bolsa",
-      // Tu parte entra sola a tus gastos ("auto") o no ("off"). Si ya la anotaste a mano, arranca apagado
-      personal: ["auto", "off"].includes(src.personal) ? src.personal : src.expenseId ? "off" : "auto",
+      // Tu parte entra sola a tus gastos ("auto") o no ("off"). Los grupos de antes de esta opción
+      // arrancan apagados, para no cambiar los totales de meses ya cerrados; los nuevos la prenden al crearse
+      personal: ["auto", "off"].includes(src.personal) ? src.personal : "off",
       categoryId: String(src.categoryId ?? "comida").slice(0, 40),
       members,
       items,

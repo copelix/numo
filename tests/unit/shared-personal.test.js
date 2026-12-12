@@ -44,6 +44,7 @@ const group = (extra = {}) => ({
     },
   ],
   payments: [],
+  personal: "auto",
   ...extra,
 });
 const linked = () => Store.state.expenses.filter(e => e.shared).sort((a, b) => a.date.localeCompare(b.date));
@@ -124,6 +125,14 @@ describe("tu parte de los gastos compartidos entra sola a tus gastos", () => {
     expect(linked()[0]).toMatchObject({ amount: 30000, currency: "ARS" });
   });
 
+  it("los grupos de antes de esta opción arrancan apagados: no cambian los meses ya cerrados", () => {
+    const { personal: _, ...old } = group();
+    Store.state = Schema.normalize({ version: 2, shared: [old] });
+    expect(Store.state.shared[0].personal).toBe("off");
+    Finance.settle();
+    expect(linked()).toEqual([]);
+  });
+
   it("los grupos con «mi parte» anotada a mano quedan apagados, para no contar dos veces", () => {
     Store.state = Schema.normalize({
       version: 2,
@@ -137,7 +146,7 @@ describe("tu parte de los gastos compartidos entra sola a tus gastos", () => {
           categoryId: "comida",
         },
       ],
-      shared: [{ ...group(), expenseId: "manual" }],
+      shared: [{ ...group(), personal: undefined, expenseId: "manual" }],
     });
     expect(Store.state.shared[0].personal).toBe("off");
     Finance.settle();

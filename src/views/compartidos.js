@@ -168,8 +168,9 @@ export const CompartidosViews = {
                       )} en total.`
                     : "Tu parte va a entrar sola en tus gastos."
                 } Se cambia o se borra junto con el gasto del grupo.</p>`
-              : myExpense &&
-                html`<p class="small muted section">Anotaste tu parte a mano. Con «Pasar a automático», cada gasto del grupo suma tu parte por separado y se actualiza solo.</p>`
+              : myExpense
+                ? html`<p class="small muted section">Anotaste tu parte a mano. Con «Pasar a automático», cada gasto del grupo suma tu parte por separado y se actualiza solo.</p>`
+                : html`<p class="small muted section">Tu parte de este grupo no entra en tus gastos. Para sumarla, prendé «Sumar mi parte a mis gastos» en Editar: entran todos los gastos del grupo, con su fecha.</p>`
           }
           <div class="btn-row section">
             <button type="button" class="btn btn--primary" data-action="share-shared" data-id="${ev.id}"${attrs({ disabled: !ev.items.length })}>Mandar al grupo</button>

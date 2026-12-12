@@ -621,6 +621,7 @@ test("tu parte de un gasto compartido entra sola a tus gastos, y «Pasar a autom
         n.Schema.sharedEvent({
           id: "auto",
           name: "Asado",
+          personal: "auto",
           currency: "ARS",
           members: [
             { id: "m1", name: "Yo" },
