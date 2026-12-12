@@ -90,7 +90,7 @@ export const MovementsForms = {
           const total = toNumber($('input[name="amount"]', form).value);
           const currency = $('select[name="currency"]', form).value;
           const method = $('select[name="paymentMethod"]', form);
-          if (n > 1 && method && !method.value) method.value = "Tarjeta de crédito";
+          if (n > 1 && method && !method.value) Field.setPaymentMethod(form, "Tarjeta de crédito");
           hint.textContent =
             n > 1
               ? `${n} cuotas${total ? ` de ${Money.format(total / n, currency)}` : ""}. La primera queda en la fecha elegida y las demás se cargan solas cada mes.`
@@ -112,7 +112,7 @@ export const MovementsForms = {
           currency: data.currency,
           date: data.date,
           categoryId: data.categoryId,
-          paymentMethod: data.paymentMethod.trim(),
+          paymentMethod: Field.readPaymentMethod(data),
           recurring: data.recurring === "on",
           ...(data.cardTax === "on" && data.currency !== "ARS" ? { cardTax: true } : {}),
         };

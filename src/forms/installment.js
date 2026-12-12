@@ -40,7 +40,7 @@ export const InstallmentForms = {
         <p class="hint-line field--full" data-plan-hint aria-live="polite"></p>
         ${Field.select({ label: "Categoría", name: "categoryId", value: p.categoryId, options: categoryOptions() })}
         ${Field.paymentMethod({ value: p.paymentMethod })}
-        ${Field.cardTax(existing ? Boolean(p.cardTax) : true, p.currency)}
+        ${Field.cardTax(existing ? Boolean(p.cardTax) : Field.isCard(p.paymentMethod), p.currency)}
       </div>`,
       focus: existing ? null : 'input[name="description"]',
       onReady: form => {
@@ -85,7 +85,7 @@ export const InstallmentForms = {
           count,
           currency: data.currency,
           categoryId: data.categoryId,
-          paymentMethod: data.paymentMethod.trim(),
+          paymentMethod: Field.readPaymentMethod(data),
           cardTax: data.cardTax === "on" && data.currency !== "ARS",
         };
         Store.commit(state => {

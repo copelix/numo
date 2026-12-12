@@ -6,16 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": [
-      "**",
-      "!!**/dist",
-      "!!**/dist-artifact",
-      "!docs",
-      "!public/icons",
-      "!.agents",
-      "!.claude",
-      "!skills-lock.json"
-    ]
+    "includes": ["**", "!!**/dist", "!!**/dist-artifact", "!docs", "!public/icons"]
   },
   "formatter": {
     "enabled": true,

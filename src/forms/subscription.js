@@ -43,7 +43,7 @@ export const SubscriptionForms = {
         ${Field.input({ label: "Próximo pago", name: "nextDate", type: "date", value: s.nextDate, required: true })}
         ${Field.select({ label: "Categoría", name: "categoryId", value: s.categoryId, options: categoryOptions() })}
         ${Field.select({ label: "Estado", name: "status", value: s.status, options: Object.entries(STATUSES) })}
-        ${Field.cardTax(existing ? Boolean(s.cardTax) : true, s.currency)}
+        ${Field.cardTax(existing ? Boolean(s.cardTax) : Field.isCard(s.paymentMethod), s.currency)}
         <details class="field--full more"${attrs({ open: Boolean(existing && (s.paymentMethod || s.notes || s.usage)) })}>
           <summary>Más opciones</summary>
           <div class="form-grid">
@@ -81,7 +81,7 @@ export const SubscriptionForms = {
           nextDate,
           anchorDay,
           categoryId: data.categoryId,
-          paymentMethod: data.paymentMethod.trim(),
+          paymentMethod: Field.readPaymentMethod(data),
           notes: data.notes.trim(),
           status: data.status,
           usage: data.usage,

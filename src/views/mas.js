@@ -172,7 +172,7 @@ export const MasViews = {
         <header class="card__head"><h2 class="card__title">Dólar tarjeta</h2>${s.baseCurrency === "ARS" && html`<span class="badge">${Money.format(Money.cardRate(), "ARS")}</span>`}</header>
         <p class="small muted" style="margin-bottom:12px">Cuando pagás en pesos algo en dólares con tarjeta (Spotify, iCloud, compras afuera), te cobran una percepción de Ganancias. Numo la suma en las suscripciones y gastos que tengan tildado "Lo pago con tarjeta en pesos". Si pagás el resumen con tus dólares, no se cobra: destildalo.</p>
         <div class="form-grid">
-          ${Field.number({ label: "Impuestos de la tarjeta (%)", name: "cardTax", value: s.cardTax, id: "set-cardtax", "data-setting": "cardTax", hint: "Hoy es 30% (percepción de Ganancias, RG 5617)." })}
+          ${Field.number({ label: "Impuestos de la tarjeta (%)", name: "cardTax", value: s.cardTax, id: "set-cardtax", "data-setting": "cardTax", hint: `Numo calcula con ${Money.cardTax()}% (percepción de Ganancias, RG 5617). Si cambia la ley, cambialo acá.` })}
           <p class="small muted" style="align-self:center">Oficial ${Money.format(oficial, "ARS")} + ${s.cardTax}% = <strong>${Money.format(Money.cardRate(), "ARS")}</strong> por dólar.${auto && s.dolar.source !== "oficial" ? " Con tarjeta siempre se usa el oficial." : ""}</p>
         </div>
       </section>

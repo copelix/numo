@@ -1,4 +1,5 @@
 import { Money } from "../core/money.js";
+import { Field } from "./fields.js";
 import { html } from "../lib/html.js";
 import { $, $$, numberText, toNumber } from "../lib/utils.js";
 
@@ -73,8 +74,7 @@ export const QuickEntry = {
       $('input[name="description"]', form).value = x.description;
       if (kind === "expense") {
         pickRadio("categoryId", x.categoryId);
-        const pm = $('select[name="paymentMethod"]', form);
-        if (pm && x.paymentMethod) pm.value = x.paymentMethod;
+        if (x.paymentMethod) Field.setPaymentMethod(form, x.paymentMethod);
       } else pickRadio("sourceId", x.sourceId);
       for (const r of $$(".recent", form)) r.classList.toggle("is-picked", r === b);
       amount.focus({ preventScroll: true });
@@ -91,7 +91,7 @@ export const QuickEntry = {
       if (kind === "expense") {
         pickRadio("categoryId", match.categoryId);
         const pm = $('select[name="paymentMethod"]', form);
-        if (pm && !pm.value && match.paymentMethod) pm.value = match.paymentMethod;
+        if (pm && !pm.value && match.paymentMethod) Field.setPaymentMethod(form, match.paymentMethod);
       } else pickRadio("sourceId", match.sourceId);
     });
   },
