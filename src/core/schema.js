@@ -174,7 +174,16 @@ export const Schema = {
       const name = String(m?.name ?? "")
         .trim()
         .slice(0, 30);
-      if (id && name && !members.some(o => o.id === id) && members.length < 20) members.push({ id, name });
+      if (!id || !name || members.some(o => o.id === id) || members.length >= 20) continue;
+      // Datos para pagarle (alias de Mercado Pago, usuario de Venmo, Zelle): solo se muestran para copiar
+      const pay = {};
+      for (const k of ["mp", "venmo", "zelle"]) {
+        const v = String(m.pay?.[k] ?? "")
+          .trim()
+          .slice(0, 60);
+        if (v) pay[k] = v;
+      }
+      members.push({ id, name, ...(Object.keys(pay).length ? { pay } : {}) });
     }
     if (members.length < 2) return null;
     const ids = new Set(members.map(m => m.id));
@@ -188,6 +197,12 @@ export const Schema = {
           .filter(p => ids.has(p?.m) && money(p.amount) > 0)
           .map(p => ({ m: p.m, amount: money(p.amount) }));
         const among = [...new Set(asArray(it.split?.among).filter(m => ids.has(m)))];
+        const mode = ["equal", "exact", "percent", "shares"].includes(it.split?.mode) ? it.split.mode : "equal";
+        const values = {};
+        if (mode !== "equal")
+          for (const [m, v] of Object.entries(it.split?.values ?? {}))
+            if (ids.has(m) && toNumber(v) > 0) values[m] = Math.round(toNumber(v) * 100) / 100;
+        const pct = v => clamp(Math.round(toNumber(v) * 100) / 100, 0, 100);
         const rate = cur === currency ? 1 : Math.max(0, toNumber(it.rate));
         return {
           id: String(it.id || uid()),
@@ -199,7 +214,12 @@ export const Schema = {
           rateSource: cur === currency ? "" : String(it.rateSource ?? "").slice(0, 60),
           rateDate: Dates.isValid(it.rateDate) ? it.rateDate : "",
           payers: payers.length ? payers : [{ m: members[0].id, amount }],
-          split: { mode: "equal", among: among.length ? among : members.map(m => m.id) },
+          split:
+            mode === "equal" || !Object.keys(values).length
+              ? { mode: "equal", among: among.length ? among : members.map(m => m.id) }
+              : { mode, among: Object.keys(values), values },
+          ...(pct(it.tip) ? { tip: pct(it.tip) } : {}),
+          ...(pct(it.tax) ? { tax: pct(it.tax) } : {}),
         };
       })
       .filter(Boolean);

@@ -151,6 +151,27 @@ export const Actions = {
   "share-shared": id => Shared.share(id),
   "shared-mine": id => Forms.sharedMine(id),
   "settle-shared": id => Forms.settleShared(id),
+  "edit-shared-member": (id, el) => Forms.sharedMember(el.dataset.event, id),
+  "shared-pay": (id, el) =>
+    Forms.sharedPayment(id, {
+      from: el.dataset.from,
+      to: el.dataset.to,
+      amount: el.dataset.amount ? Number(el.dataset.amount) : undefined,
+      currency: el.dataset.currency,
+    }),
+  "copy-text": async (text, el) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      Toast.show(`Copiado: ${text}`);
+    } catch {
+      // Sin portapapeles: se selecciona para copiar a mano
+      const range = document.createRange();
+      range.selectNodeContents(el.previousElementSibling ?? el);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+      Toast.show("Seleccionado: copialo a mano.");
+    }
+  },
   "shared-convert": id => Forms.sharedConvert(id),
   "remove-shared-payment": (id, el) => Forms.removeSharedPayment(el.dataset.event, id),
   "auth-signup": () => Forms.auth("signup"),

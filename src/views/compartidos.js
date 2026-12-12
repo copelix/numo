@@ -1,7 +1,7 @@
 import { UIState } from "../app/state.js";
 import { Money } from "../core/money.js";
 import { Shared } from "../core/shared.js";
-import { shares, TOLERANCE } from "../core/split.js";
+import { itemTotal, SPLIT_MODES, shares, TOLERANCE } from "../core/split.js";
 import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
 import { attrs, html } from "../lib/html.js";
@@ -84,7 +84,10 @@ export const CompartidosViews = {
         actions: html`<button type="button" class="btn" data-action="edit-shared" data-id="${ev.id}">Editar</button>`,
         back: ["compartidos", "Compartidos"],
       })}
-      <div class="people section" aria-label="Personas">${ev.members.map(m => html`<span class="person">${m.name}${m.id === me && " (vos)"}</span>`)}</div>
+      <div class="people section" aria-label="Personas: tocá una para cargar sus datos para pagarle">${ev.members.map(
+        m =>
+          html`<button type="button" class="person person--button" data-action="edit-shared-member" data-id="${m.id}" data-event="${ev.id}" title="Datos para pagarle a ${m.name}">${m.name}${m.id === me && " (vos)"}${m.pay && html` ${icon("card", 14)}`}</button>`,
+      )}</div>
       <div class="grid grid--wide section">
         <section class="card">
           <header class="card__head"><h2 class="card__title">Quién pagó qué</h2><button type="button" class="btn btn--primary btn--compact" data-action="add-shared-item" data-id="${ev.id}">${icon("plus", 18)}Agregar</button></header>
@@ -92,14 +95,23 @@ export const CompartidosViews = {
             ev.items.length
               ? html`<ul class="list">${ev.items.map(it => {
                   const among = it.split.among;
-                  const each = Object.values(shares(it))[0] ?? 0;
+                  const mine = shares(it)[me] ?? 0;
                   const converted = it.currency !== ev.currency && it.rate > 0;
+                  const how =
+                    it.split.mode === "equal"
+                      ? among.length === ev.members.length
+                        ? "entre todos"
+                        : `entre ${among.map(name).join(", ")}`
+                      : `${SPLIT_MODES[it.split.mode].toLowerCase()} entre ${among.map(name).join(", ")}`;
+                  const extras = [it.tip && `propina ${it.tip}%`, it.tax && `tax ${it.tax}%`]
+                    .filter(Boolean)
+                    .join(" y ");
                   return html`<li><button type="button" class="item item--button" data-action="edit-shared-item" data-id="${it.id}" data-event="${ev.id}">
                 <span class="item__body">
                   <span class="item__title"><span>${it.description}</span></span>
-                  <span class="item__meta">Pagó ${it.payers.map(p => name(p.m)).join(" y ")} · ${among.length === ev.members.length ? "entre todos" : `entre ${among.map(name).join(", ")}`}${converted ? ` · 1 ${it.currency} = ${Money.format(it.rate, ev.currency)}` : ""}</span>
+                  <span class="item__meta">Pagó ${it.payers.map(p => name(p.m)).join(" y ")} · ${how}${extras && ` · ${extras}`}${converted ? ` · 1 ${it.currency} = ${Money.format(it.rate, ev.currency)}` : ""}</span>
                 </span>
-                <span class="item__end"><span class="item__amount">${Money.format(it.amount, it.currency)}</span><span class="small muted">${Money.format(each, it.currency)} c/u</span></span>
+                <span class="item__end"><span class="item__amount">${Money.format(itemTotal(it), it.currency)}</span>${mine > 0 && html`<span class="small muted">te toca ${Money.format(mine, it.currency)}</span>`}</span>
               </button></li>`;
                 })}</ul>`
               : UI.empty({
@@ -115,14 +127,19 @@ export const CompartidosViews = {
             ev.items.length === 0
               ? html`<p class="small muted">Cuando cargues gastos, acá aparece quién le paga a quién.</p>`
               : transfers.length
-                ? html`<ul class="list">${transfers.map(
-                    t => html`<li class="item">
+                ? html`<ul class="list">${transfers.map(t => {
+                    const to = ev.members.find(m => m.id === t.to);
+                    return html`<li class="item item--wrap">
                   <span class="avatar" aria-hidden="true">${icon("swap")}</span>
                   <span class="item__body"><span class="item__title"><span>${name(t.from)} → ${name(t.to)}</span></span>
                     <span class="item__meta">${t.from === me ? "Le pagás vos" : t.to === me ? "Te paga a vos" : "Entre ellos"}</span></span>
                   <span class="item__end"><span class="item__amount">${Money.format(t.amount, t.currency)}</span></span>
-                </li>`,
-                  )}</ul>`
+                  <div class="transfer__actions">
+                    ${t.from === me && Shared.payDetailsHTML(to)}
+                    <button type="button" class="btn btn--compact" data-action="shared-pay" data-id="${ev.id}" data-from="${t.from}" data-to="${t.to}" data-amount="${t.amount}" data-currency="${t.currency}">Registrar pago</button>
+                  </div>
+                </li>`;
+                  })}</ul>`
                 : html`<p>Están todos a mano.</p>`
           }
           <ul class="mini-list mini-list--balances" aria-label="Saldo de cada uno">${rows.map(r => {
@@ -147,6 +164,7 @@ export const CompartidosViews = {
                 : html`<button type="button" class="btn" data-action="shared-mine" data-id="${ev.id}"${attrs({ disabled: myShare < 0.5 })}>Anotar mi parte (${Money.format(myShare, ev.currency)})</button>`
             }
             ${multi && html`<button type="button" class="btn" data-action="shared-convert" data-id="${ev.id}"${attrs({ disabled: settled })}>Pasar todo a una moneda</button>`}
+            ${ev.items.length > 0 && html`<button type="button" class="btn" data-action="shared-pay" data-id="${ev.id}">Registrar un pago</button>`}
             ${transfers.length > 0 && html`<button type="button" class="btn btn--ghost" data-action="settle-shared" data-id="${ev.id}">Marcar saldado</button>`}
           </div>
         </section>

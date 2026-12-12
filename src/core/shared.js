@@ -21,12 +21,12 @@ export const Shared = {
   me: ev => ev.members[0].id,
   /** Total del grupo en su moneda, con la cotización guardada en cada gasto. */
   total(ev) {
-    return ev.items.reduce((t, it) => t + it.amount * (it.currency === ev.currency ? 1 : it.rate || 0), 0);
+    return ev.items.reduce((t, it) => t + Split.itemTotal(it) * (it.currency === ev.currency ? 1 : it.rate || 0), 0);
   },
   /** Total por moneda original: { ARS: 120000, USD: 40 }. */
   totalsByCurrency(ev) {
     const out = {};
-    for (const it of ev.items) out[it.currency] = (out[it.currency] ?? 0) + it.amount;
+    for (const it of ev.items) out[it.currency] = (out[it.currency] ?? 0) + Split.itemTotal(it);
     return out;
   },
   balances: ev => Split.balances(ev),
@@ -61,6 +61,17 @@ export const Shared = {
     const owes = neg.length ? `${you ? (owed ? "debés" : "Debés") : owed ? "debe" : "Debe"} ${list(neg)}` : "";
     return [owed, owes].filter(Boolean).join(" y ");
   },
+  /** Los datos para pagarle a alguien, con un botón para copiar cada uno. */
+  payDetailsHTML(member) {
+    const labels = { mp: "Mercado Pago", venmo: "Venmo", zelle: "Zelle" };
+    const entries = Object.entries(member?.pay ?? {});
+    if (!entries.length) return "";
+    return html`<ul class="pay-details">${entries.map(
+      ([k, v]) => html`<li><span class="small muted">${labels[k]}</span><span class="pay-details__value">${v}</span>
+        <button type="button" class="btn btn--compact" data-action="copy-text" data-id="${v}" aria-label="Copiar ${labels[k]} de ${member.name}">Copiar</button></li>`,
+    )}</ul>`;
+  },
+
   summary(ev) {
     const name = id => this.name(ev, id);
     const totals = Object.entries(this.totalsByCurrency(ev)).map(([c, t]) => Money.format(t, c));
@@ -73,7 +84,7 @@ export const Shared = {
       const among = it.split.among;
       const who = among.length === ev.members.length ? "" : ` (entre ${among.map(name).join(", ")})`;
       const payers = it.payers.map(p => name(p.m)).join(" y ");
-      lines.push(`• ${it.description}: ${Money.format(it.amount, it.currency)}, pagó ${payers}${who}`);
+      lines.push(`• ${it.description}: ${Money.format(Split.itemTotal(it), it.currency)}, pagó ${payers}${who}`);
     }
     const transfers = this.transfers(ev);
     lines.push("", transfers.length ? "Para quedar a mano:" : "Estamos a mano.");

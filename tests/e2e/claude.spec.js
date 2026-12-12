@@ -532,3 +532,78 @@ test("gasto compartido sin conexión: usa la última cotización guardada o pide
   await expect(modal.locator('input[name="rate"]')).toHaveValue("1500");
   await expect(modal.locator("[data-rate-status]")).toContainText("Sin conexión");
 });
+
+test("dividir por porcentajes con propina, varios pagadores, datos para pagar y pago parcial", async ({ context }) => {
+  const { page, errors } = await open(context, new Map());
+  const modal = page.locator("#modal");
+  await app(page, n => {
+    n.Store.commit(state => {
+      state.shared.push(
+        n.Schema.sharedEvent({
+          id: "g3",
+          name: "Cumple",
+          currency: "ARS",
+          members: [
+            { id: "m1", name: "Yo" },
+            { id: "m2", name: "Ana" },
+            { id: "m3", name: "Leo" },
+          ],
+          items: [],
+          payments: [],
+        }),
+      );
+    });
+    n.UIState.sharedId = "g3";
+    n.Router.go("compartido");
+  });
+
+  // Datos para pagarle a Ana
+  await page.getByRole("button", { name: "Ana", exact: true }).click();
+  await modal.locator('input[name="mp"]').fill("ana.lopez.mp");
+  await modal.locator('button[type="submit"]').click();
+
+  // Gasto por porcentajes, con propina del 10%, que pagaron entre Ana y Leo
+  await page.locator('[data-action="add-shared-item"]').click();
+  await modal.locator('input[name="description"]').fill("Restaurante");
+  await modal.locator('input[name="amount"]').fill("10000");
+  await modal.getByText("Propina e impuestos", { exact: true }).click();
+  await modal.locator('input[name="tip"]').fill("10");
+  await modal.getByRole("radio", { name: "Porcentajes" }).check();
+  await modal.locator('input[name="value-m1"]').fill("50");
+  await modal.locator('input[name="value-m2"]').fill("30");
+  await expect(modal.locator("[data-split-status]")).toContainText("Faltan 20%");
+  await modal.locator('input[name="value-m3"]').fill("20");
+  await expect(modal.locator("[data-split-status]")).toContainText(/Total con propina e impuestos: \$\s?11\.000/);
+  await expect(modal.locator('[data-share="m1"]')).toContainText(/\$\s?5\.500/);
+  await modal.getByRole("button", { name: "Pagaron varios" }).click();
+  await modal.locator('input[name="paid-m2"]').fill("6000");
+  await expect(modal.locator("[data-payer-status]")).toContainText(/Faltan \$\s?5\.000/);
+  // No se puede guardar mientras no cierre
+  await modal.locator('button[type="submit"]').click();
+  await expect(modal.locator("[data-item-error]")).toContainText("no llega al total");
+  await modal.locator('input[name="paid-m3"]').fill("5000");
+  await modal.locator('button[type="submit"]').click();
+  await expect(modal).not.toBeVisible();
+
+  const it = await app(page, n => n.Store.state.shared.find(g => g.id === "g3").items[0]);
+  expect(it).toMatchObject({ amount: 10000, tip: 10, split: { mode: "percent", values: { m1: 50, m2: 30, m3: 20 } } });
+  expect(it.payers).toEqual([
+    { m: "m2", amount: 6000 },
+    { m: "m3", amount: 5000 },
+  ]);
+
+  // Yo le debo a Ana: se ven sus datos para copiar, y se registra un pago parcial
+  const row = page.locator(".item", { hasText: "Yo → Ana" });
+  await expect(row).toContainText("ana.lopez.mp");
+  await expect(row.getByRole("button", { name: /Copiar Mercado Pago de Ana/ })).toBeVisible();
+  await row.getByRole("button", { name: "Registrar pago" }).click();
+  await expect(modal.locator('input[name="amount"]')).not.toHaveValue("");
+  await modal.locator('input[name="amount"]').fill("2000");
+  await modal.locator('button[type="submit"]').click();
+  await expect(page.getByText("Pagos registrados")).toBeVisible();
+  const left = await app(page, n => n.Shared.transfers(n.Store.state.shared.find(g => g.id === "g3")));
+  // Total $ 11.000: a mí me tocan $ 5.500; Ana puso 6.000 y le tocan 3.300 → le debía 2.700, pagué 2.000
+  expect(left.find(t => t.from === "m1" && t.to === "m2").amount).toBe(700);
+  expect(left.find(t => t.from === "m1" && t.to === "m3").amount).toBe(2800);
+  expect(errors).toEqual([]);
+});
