@@ -151,6 +151,7 @@ export const Actions = {
   "share-shared": id => Shared.share(id),
   "shared-mine": id => Forms.sharedMine(id),
   "settle-shared": id => Forms.settleShared(id),
+  "share-group": id => Forms.shareGroup(id),
   "shared-auto": id => Forms.sharedAuto(id),
   "edit-shared-member": (id, el) => Forms.sharedMember(el.dataset.event, id),
   "shared-pay": (id, el) =>

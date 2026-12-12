@@ -120,3 +120,116 @@ test("trae el dólar solo, respeta la política de seguridad y se puede cambiar 
   await expect(page.locator("#rate-ARS")).toBeEnabled();
   expect(errors).toEqual([]);
 });
+
+test("compartir un grupo: los miembros lo ven, cada uno edita lo suyo y los cambios llegan a los demás", async ({
+  browser,
+}) => {
+  const supabase = fakeSupabase();
+  const a = await browser.newContext();
+  const b = await browser.newContext();
+  const { page: owner, errors } = await open(a, supabase);
+  await app(owner, n => n.Store.commit(s => n.Demo.remove(s)));
+  await signUp(owner, "duenio@ejemplo.com", "clave-segura-1");
+  await expect.poll(() => app(owner, n => `${n.Sync.provider}/${n.Sync.status}`)).toBe("numo/synced");
+
+  // Un grupo local con un gasto, que el dueño comparte
+  await app(owner, n => {
+    n.Store.commit(state => {
+      state.shared.push(
+        n.Schema.sharedEvent({
+          id: "viejo-id",
+          name: "Viaje a Córdoba",
+          currency: "ARS",
+          personal: "auto",
+          members: [
+            { id: "m1", name: "Mateo" },
+            { id: "m2", name: "Ana" },
+          ],
+          items: [
+            {
+              id: "i1",
+              description: "Nafta",
+              amount: 40000,
+              payers: [{ m: "m1", amount: 40000 }],
+              split: { mode: "equal", among: ["m1", "m2"] },
+            },
+          ],
+          payments: [],
+        }),
+      );
+      n.Finance.settle();
+    });
+    n.UIState.sharedId = "viejo-id";
+    n.Router.go("compartido");
+  });
+  await owner.getByRole("button", { name: "Compartir" }).click();
+  await owner.locator("#modal").getByRole("button", { name: "Compartir" }).click();
+  await expect(owner.locator(".toast")).toContainText("listo para invitar");
+  expect(supabase.db.groups.size).toBe(1);
+  const groupId = [...supabase.db.groups.keys()][0];
+  expect(groupId).toMatch(/^[0-9a-f-]{36}$/);
+  expect([...supabase.db.entries.values()].map(e => e.id)).toEqual(["i1"]);
+  // En el documento "core" del dueño queda solo lo suyo del grupo, no los gastos
+  await expect
+    .poll(() => JSON.stringify([...supabase.db.rows].filter(([k]) => k.endsWith("|core")).map(([, v]) => v.shared)))
+    .toContain('"shared":true');
+  const ownerId = supabase.db.users.get("duenio@ejemplo.com").id;
+  const stub = supabase.db.rows.get(`${ownerId}|core`).shared.find(g => g.id === groupId);
+  expect(stub).toEqual({ id: groupId, shared: true, personal: "auto", categoryId: "comida" });
+
+  // Ana tiene cuenta y es miembro (el link para unirse llega en la parte B)
+  const { page: ana } = await open(b, supabase);
+  await signUp(ana, "ana@ejemplo.com", "clave-segura-2");
+  await expect.poll(() => app(ana, n => n.Sync.status)).toBe("synced");
+  const anaId = supabase.db.users.get("ana@ejemplo.com").id;
+  supabase.db.members.push({
+    group_id: groupId,
+    user_id: anaId,
+    member_id: "m2",
+    role: "guest",
+    joined_at: "2026-12-12T00:00:00Z",
+  });
+  await ana.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect.poll(() => app(ana, n => n.Store.state.shared.some(g => g.name === "Viaje a Córdoba"))).toBe(true);
+
+  await app(
+    ana,
+    (n, id) => {
+      n.UIState.sharedId = id;
+      n.Router.go("compartido");
+    },
+    groupId,
+  );
+  await expect(ana.getByText("te sumaste como Ana")).toBeVisible();
+  await expect(ana.getByRole("button", { name: "Editar" })).toHaveCount(0);
+  // No puede cambiar lo que cargó el dueño
+  await ana.getByRole("button", { name: /Nafta/ }).click();
+  await expect(ana.locator(".toast")).toContainText("Lo cargó otra persona");
+  // Carga lo suyo
+  await ana.locator('[data-action="add-shared-item"]').click();
+  await ana.fill('input[name="description"]', "Asado");
+  await ana.fill('input[name="amount"]', "30000");
+  await ana.locator('.modal button[type="submit"]').click();
+  await expect
+    .poll(() => [...supabase.db.entries.values()].find(e => e.data.description === "Asado")?.created_by)
+    .toBe(anaId);
+
+  // Al dueño le llega el gasto de Ana, y su parte entra a sus gastos
+  await owner.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect
+    .poll(() => app(owner, (n, id) => n.Store.state.shared.find(g => g.id === id)?.items.length, groupId))
+    .toBe(2);
+  await expect
+    .poll(() =>
+      app(owner, n =>
+        n.Store.state.expenses
+          .filter(e => e.shared)
+          .map(e => e.amount)
+          .sort(),
+      ),
+    )
+    .toEqual([15000, 20000]);
+  expect(errors).toEqual([]);
+  await a.close();
+  await b.close();
+});

@@ -115,7 +115,17 @@ const SUPABASE = "https://numo-e2e.supabase.co";
 
 /** Supabase simulado: auth con mail y contraseña + tabla numo_docs donde cada usuario ve solo lo suyo. */
 export function fakeSupabase({ expiresIn = 3600 } = {}) {
-  const db = { users: new Map(), tokens: new Map(), refresh: new Map(), rows: new Map(), refreshCount: 0 };
+  const db = {
+    users: new Map(),
+    tokens: new Map(),
+    refresh: new Map(),
+    rows: new Map(),
+    refreshCount: 0,
+    // Grupos compartidos (Fase 5), con las mismas reglas que supabase/schema.sql
+    groups: new Map(), // id -> { id, owner, data }
+    members: [], // { group_id, user_id, member_id, role, joined_at }
+    entries: new Map(), // "grupo|id" -> { group_id, id, kind, created_by, data }
+  };
   const session = (id, email) => {
     const access = `at_${Math.random().toString(36).slice(2)}`;
     const refresh = `rt_${Math.random().toString(36).slice(2)}`;
@@ -186,6 +196,8 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
       for (const [email, u] of db.users) if (u.id === uid) db.users.delete(email);
       return reply(route, 204);
     }
+    const groupsRoute = handleGroups(route, req, url, body, uid);
+    if (groupsRoute) return groupsRoute;
     if (url.pathname === "/rest/v1/numo_docs") {
       const doc = url.searchParams.get("doc")?.replace("eq.", "");
       const mine = [...db.rows].filter(([key]) => key.startsWith(`${uid}|`) && (!doc || key === `${uid}|${doc}`));
@@ -208,6 +220,116 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
       }
     }
     return reply(route, 404, { message: "no encontrado" });
+  }
+
+  /** Las tablas de grupos compartidos y numo_share_group, con las reglas de acceso de la base. */
+  function handleGroups(route, req, url, body, uid) {
+    const isMember = g => db.members.some(m => m.group_id === g && m.user_id === uid);
+    const isOwner = g => db.groups.get(g)?.owner === uid;
+    const eq = key => url.searchParams.get(key)?.replace(/^eq\./, "");
+    const inList = key => {
+      const v = url.searchParams.get(key) ?? "";
+      if (v.startsWith("in.(")) return v.slice(4, -1).split(",");
+      if (v.startsWith("eq.")) return [v.slice(3)];
+      return null;
+    };
+    const path = url.pathname;
+    if (path === "/rest/v1/rpc/numo_share_group") {
+      if (db.groups.has(body.group_id)) return reply(route, 409, { message: "duplicate key" });
+      db.groups.set(body.group_id, { id: body.group_id, owner: uid, data: body.data });
+      db.members.push({
+        group_id: body.group_id,
+        user_id: uid,
+        member_id: body.me,
+        role: "owner",
+        joined_at: new Date().toISOString(),
+      });
+      for (const e of body.entries)
+        db.entries.set(`${body.group_id}|${e.id}`, {
+          group_id: body.group_id,
+          id: e.id,
+          kind: e.kind,
+          created_by: uid,
+          data: e.data,
+        });
+      return reply(route, 204);
+    }
+    if (path === "/rest/v1/numo_groups") {
+      const ids = inList("id");
+      if (req.method() === "GET")
+        return reply(
+          route,
+          200,
+          [...db.groups.values()].filter(g => isMember(g.id) && (!ids || ids.includes(g.id))),
+        );
+      const g = db.groups.get(eq("id"));
+      if (req.method() === "PATCH") {
+        if (g && g.owner === uid) g.data = body.data;
+        return reply(route, 204);
+      }
+      if (req.method() === "DELETE") {
+        if (g && g.owner === uid) {
+          db.groups.delete(g.id);
+          db.members = db.members.filter(m => m.group_id !== g.id);
+          for (const k of [...db.entries.keys()]) if (k.startsWith(`${g.id}|`)) db.entries.delete(k);
+        }
+        return reply(route, 204);
+      }
+    }
+    if (path === "/rest/v1/numo_group_members") {
+      if (req.method() === "GET") {
+        const user = eq("user_id");
+        const ids = inList("group_id");
+        return reply(
+          route,
+          200,
+          db.members.filter(
+            m => isMember(m.group_id) && (!user || m.user_id === user) && (!ids || ids.includes(m.group_id)),
+          ),
+        );
+      }
+      if (req.method() === "DELETE") {
+        const g = eq("group_id");
+        const user = eq("user_id");
+        db.members = db.members.filter(
+          m => !(m.group_id === g && m.user_id === user && m.role !== "owner" && (user === uid || isOwner(g))),
+        );
+        return reply(route, 204);
+      }
+    }
+    if (path === "/rest/v1/numo_group_entries") {
+      if (req.method() === "GET") {
+        const ids = inList("group_id");
+        return reply(
+          route,
+          200,
+          [...db.entries.values()].filter(e => isMember(e.group_id) && (!ids || ids.includes(e.group_id))),
+        );
+      }
+      if (req.method() === "POST") {
+        const key = `${body.group_id}|${body.id}`;
+        const old = db.entries.get(key);
+        const allowed = old
+          ? (old.created_by === uid || isOwner(body.group_id)) && (body.created_by === uid || isOwner(body.group_id))
+          : isMember(body.group_id) && body.created_by === uid;
+        if (!allowed) return reply(route, 403, { message: "new row violates row-level security policy" });
+        db.entries.set(key, {
+          group_id: body.group_id,
+          id: body.id,
+          kind: body.kind,
+          created_by: body.created_by,
+          data: body.data,
+        });
+        return reply(route, 201);
+      }
+      if (req.method() === "DELETE") {
+        const key = `${eq("group_id")}|${decodeURIComponent(eq("id") ?? "")}`;
+        const old = db.entries.get(key);
+        if (old && (old.created_by === uid || isOwner(old.group_id))) db.entries.delete(key);
+        return reply(route, 204);
+      }
+    }
+    return null;
   }
 
   return {

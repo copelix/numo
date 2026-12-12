@@ -220,6 +220,7 @@ export const Schema = {
               : { mode, among: Object.keys(values), values },
           ...(pct(it.tip) ? { tip: pct(it.tip) } : {}),
           ...(pct(it.tax) ? { tax: pct(it.tax) } : {}),
+          ...by(it),
         };
       })
       .filter(Boolean);
@@ -245,6 +246,7 @@ export const Schema = {
               currency: mv.currency,
               amount: Math.round(toNumber(mv.amount) * 100) / 100,
             })),
+            ...by(p),
           };
         }
         const amount = money(p?.amount);
@@ -257,6 +259,7 @@ export const Schema = {
           amount,
           currency: CURRENCIES.includes(p.currency) ? p.currency : currency,
           note: String(p.note ?? "").slice(0, 80),
+          ...by(p),
         };
       })
       .filter(Boolean);
@@ -275,6 +278,7 @@ export const Schema = {
       payments,
       ...(src.expenseId ? { expenseId: String(src.expenseId) } : {}),
       ...(src.demo ? { demo: true } : {}),
+      ...sharedCloud(src.cloud, ids),
     };
   },
 
@@ -489,4 +493,27 @@ export function migrateSharedEvent(x) {
       note: "Saldado antes de la actualización",
     }));
   return ev;
+}
+
+/** Quién cargó un gasto o pago de un grupo compartido entre cuentas (id de la cuenta). */
+function by(x) {
+  return typeof x?.by === "string" && /^[\w-]{1,60}$/.test(x.by) ? { by: x.by } : {};
+}
+
+/**
+ * Datos de un grupo compartido entre cuentas: tu rol ("owner" o "guest"), qué miembro sos
+ * vos y qué cuentas están unidas a qué miembro. Los datos del grupo viven en la base
+ * (ver sync/shared-cloud.js); esto es lo que necesita la pantalla.
+ */
+function sharedCloud(cloud, ids) {
+  if (!cloud || !["owner", "guest"].includes(cloud.role) || !ids.has(cloud.me)) return {};
+  const accounts = asArray(cloud.accounts)
+    .filter(a => ids.has(a?.member) && ["owner", "guest"].includes(a.role))
+    .map(a => ({
+      member: a.member,
+      role: a.role,
+      user: String(a.user ?? "").slice(0, 60),
+      joined: String(a.joined ?? "").slice(0, 40),
+    }));
+  return { cloud: { role: cloud.role, me: cloud.me, accounts } };
 }

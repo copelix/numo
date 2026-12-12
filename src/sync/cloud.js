@@ -142,6 +142,20 @@ export const Cloud = {
     this.keep(null);
   },
 
+  get userId() {
+    return this.session?.user?.id ?? "";
+  },
+
+  /** Consulta una tabla de la base con la sintaxis de la API (PostgREST): rest("numo_groups", "select=*&id=eq.x"). */
+  rest(table, query = "", options = {}) {
+    return this.request(`/rest/v1/${table}${query ? `?${query}` : ""}`, options);
+  },
+
+  /** Llama a una función de la base (las de "security definer" en supabase/schema.sql). */
+  rpc(name, args = {}) {
+    return this.request(`/rest/v1/rpc/${name}`, { method: "POST", body: args });
+  },
+
   /** Borra la cuenta y todas sus filas (función delete_my_account de la base). */
   async deleteAccount() {
     await this.request("/rest/v1/rpc/delete_my_account", { method: "POST", body: {} });

@@ -61,6 +61,7 @@ export const CompartidosViews = {
     const ev = Shared.find(UIState.sharedId);
     if (!ev) return Views.compartidos();
     const me = Shared.me(ev);
+    const owner = Shared.isOwner(ev);
     const name = id => Shared.name(ev, id);
     const rows = Shared.balances(ev);
     const transfers = Shared.transfers(ev);
@@ -82,8 +83,12 @@ export const CompartidosViews = {
     return html`
       ${subHead({
         title: ev.name,
-        subtitle: `${capitalize(Dates.formatLong(ev.date))} · ${ev.members.length} personas${totals ? ` · total ${totals}` : ""}`,
-        actions: html`<button type="button" class="btn" data-action="edit-shared" data-id="${ev.id}">Editar</button>`,
+        subtitle: `${capitalize(Dates.formatLong(ev.date))} · ${ev.members.length} personas${totals ? ` · total ${totals}` : ""}${ev.cloud ? (owner ? " · compartido" : ` · te sumaste como ${name(me)}`) : ""}`,
+        actions: html`${
+          !ev.cloud &&
+          !ev.demo &&
+          html`<button type="button" class="btn" data-action="share-group" data-id="${ev.id}">${icon("users", 18)}Compartir</button>`
+        }${owner && html`<button type="button" class="btn" data-action="edit-shared" data-id="${ev.id}">Editar</button>`}`,
         back: ["compartidos", "Compartidos"],
       })}
       <div class="people section" aria-label="Personas: tocá una para cargar sus datos para pagarle">${ev.members.map(
@@ -208,7 +213,10 @@ export const CompartidosViews = {
             }</span>
           </span>
           ${p.kind !== "convert" && html`<span class="item__end"><span class="item__amount">${Money.format(p.amount, p.currency)}</span></span>`}
-          <button type="button" class="btn btn--compact btn--ghost" data-action="remove-shared-payment" data-id="${p.id}" data-event="${ev.id}" aria-label="Sacar este pago">Sacar</button>
+          ${
+            Shared.canEdit(ev, p) &&
+            html`<button type="button" class="btn btn--compact btn--ghost" data-action="remove-shared-payment" data-id="${p.id}" data-event="${ev.id}" aria-label="Sacar este pago">Sacar</button>`
+          }
         </li>`,
           )}</ul>
       </section>`

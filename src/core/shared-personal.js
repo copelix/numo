@@ -16,7 +16,7 @@ export const SharedPersonal = {
 
   /** Tu parte de un gasto compartido, en tu moneda principal. */
   myShareInBase(ev, item, base) {
-    const mine = shares(item)[ev.members[0].id] ?? 0;
+    const mine = shares(item)[ev.cloud?.me ?? ev.members[0].id] ?? 0;
     if (item.currency === base) return mine;
     const inGroup = item.currency === ev.currency ? mine : mine * (item.rate || 0);
     if (!inGroup && item.currency !== ev.currency) return Money.convert(mine, item.currency, base);

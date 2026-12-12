@@ -81,11 +81,14 @@ Para las pruebas de punta a punta, la primera vez: `npx playwright install chrom
 
 Netlify está conectado a este repositorio: en cada push a `main` corre `npm run check` (linter y todas las pruebas) y, solo si pasa, arma y publica `dist/`. GitHub Actions corre lo mismo en cada cambio y en cada pull request.
 
+Cuando `supabase/schema.sql` cambia, hay que correrlo de nuevo en Supabase (SQL Editor → pegar entero → Run) antes de publicar: está escrito para poder correrse varias veces sin romper nada.
+
 La conexión con Supabase vive en `public/config.js` y usa solo la clave **publicable**, que está pensada para ir en el navegador. La clave secreta nunca entra al repo.
 
 ## Seguridad
 
 - **Cada usuario ve solo lo suyo:** la tabla `numo_docs` tiene Row Level Security; las políticas están en `supabase/schema.sql`.
+- **Grupos compartidos:** solo los miembros ven un grupo; el dueño cambia sus datos y puede todo, y cada invitado edita solo lo que cargó. Las reglas se prueban en un PostgreSQL de verdad con `npm run test:sql` (también en GitHub Actions).
 - **Política de contenido estricta** (`public/_headers`): solo scripts propios, conexiones solo a Supabase, sin iframes, HSTS.
 - **Todo el texto que carga el usuario se escapa** antes de mostrarse, y los datos se validan al leerlos.
 - **Borrar la cuenta** elimina los datos y el usuario desde la propia app.
