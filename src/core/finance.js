@@ -1,5 +1,6 @@
 import { FREQUENCIES, INCOME_SOURCES, UNKNOWN_CATEGORY } from "../config.js";
 import { Money } from "./money.js";
+import { SharedPersonal } from "./shared-personal.js";
 import { Store } from "./store.js";
 import { Dates } from "../lib/dates.js";
 import { uid } from "../lib/utils.js";
@@ -273,6 +274,8 @@ export const Finance = {
    */
   settle() {
     const state = this.s;
+    // Tu parte de los gastos compartidos, al día (por ejemplo si cambió la moneda principal)
+    const linked = SharedPersonal.sync(state);
     const today = Dates.today();
     let changes = 0;
 
@@ -335,6 +338,6 @@ export const Finance = {
         changes++;
       }
     }
-    return changes;
+    return changes + linked;
   },
 };

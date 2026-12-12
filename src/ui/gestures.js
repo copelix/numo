@@ -4,6 +4,7 @@ import { Store } from "../core/store.js";
 import { Forms } from "../forms/index.js";
 import { $ } from "../lib/utils.js";
 import { Modal } from "./modal.js";
+import { Toast } from "./toast.js";
 
 export const Gestures = {
   isTouch: matchMedia("(pointer: coarse)").matches,
@@ -74,6 +75,10 @@ export const Gestures = {
     const list = isIncome ? Store.state.incomes : Store.state.expenses;
     const item = list.find(x => x.id === id);
     if (!item) return App.render();
+    if (item.shared) {
+      App.render();
+      return Toast.show("Es tu parte de un gasto compartido: se saca desde el grupo.");
+    }
     const sure = await Modal.confirm({
       title: isIncome ? "¿Eliminar este ingreso?" : "¿Eliminar este gasto?",
       message: `Vas a eliminar “${item.description}” por ${Money.format(item.amount, item.currency)}.`,

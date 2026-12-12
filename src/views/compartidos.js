@@ -1,6 +1,7 @@
 import { UIState } from "../app/state.js";
 import { Money } from "../core/money.js";
 import { Shared } from "../core/shared.js";
+import { SharedPersonal } from "../core/shared-personal.js";
 import { itemTotal, SPLIT_MODES, shares, TOLERANCE } from "../core/split.js";
 import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
@@ -71,6 +72,7 @@ export const CompartidosViews = {
       .join(" + ");
     const myShare = Shared.myShareInGroupCurrency(ev);
     const myExpense = ev.expenseId && Store.state.expenses.find(e => e.id === ev.expenseId);
+    const linked = SharedPersonal.linked(Store.state, ev.id);
     const byCurrency = row =>
       Object.fromEntries(
         Object.entries(row.by)
@@ -156,12 +158,28 @@ export const CompartidosViews = {
                 .join(" · ") || "Sin gastos"
             }</small></li>`;
           })}</ul>
+          ${
+            ev.personal === "auto"
+              ? html`<p class="small muted section">${
+                  linked.length
+                    ? `Tu parte entra sola en tus gastos: ${linked.length} ${linked.length === 1 ? "gasto" : "gastos"}, ${Money.format(
+                        linked.reduce((t, e) => t + e.amount, 0),
+                        Store.state.settings.baseCurrency,
+                      )} en total.`
+                    : "Tu parte va a entrar sola en tus gastos."
+                } Se cambia o se borra junto con el gasto del grupo.</p>`
+              : myExpense &&
+                html`<p class="small muted section">Anotaste tu parte a mano. Con «Pasar a automático», cada gasto del grupo suma tu parte por separado y se actualiza solo.</p>`
+          }
           <div class="btn-row section">
             <button type="button" class="btn btn--primary" data-action="share-shared" data-id="${ev.id}"${attrs({ disabled: !ev.items.length })}>Mandar al grupo</button>
             ${
-              myExpense
-                ? html`<button type="button" class="btn" data-action="edit-expense" data-id="${myExpense.id}">Ver mi gasto</button>`
-                : html`<button type="button" class="btn" data-action="shared-mine" data-id="${ev.id}"${attrs({ disabled: myShare < 0.5 })}>Anotar mi parte (${Money.format(myShare, ev.currency)})</button>`
+              ev.personal === "auto"
+                ? ""
+                : myExpense
+                  ? html`<button type="button" class="btn" data-action="edit-expense" data-id="${myExpense.id}">Ver mi gasto</button>
+                    <button type="button" class="btn" data-action="shared-auto" data-id="${ev.id}">Pasar a automático</button>`
+                  : html`<button type="button" class="btn" data-action="shared-mine" data-id="${ev.id}"${attrs({ disabled: myShare < 0.5 })}>Anotar mi parte (${Money.format(myShare, ev.currency)})</button>`
             }
             ${multi && html`<button type="button" class="btn" data-action="shared-convert" data-id="${ev.id}"${attrs({ disabled: settled })}>Pasar todo a una moneda</button>`}
             ${ev.items.length > 0 && html`<button type="button" class="btn" data-action="shared-pay" data-id="${ev.id}">Registrar un pago</button>`}

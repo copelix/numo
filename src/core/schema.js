@@ -266,6 +266,9 @@ export const Schema = {
       date,
       currency,
       dolar: FX_DOLAR_TYPES.includes(src.dolar) ? src.dolar : "bolsa",
+      // Tu parte entra sola a tus gastos ("auto") o no ("off"). Si ya la anotaste a mano, arranca apagado
+      personal: ["auto", "off"].includes(src.personal) ? src.personal : src.expenseId ? "off" : "auto",
+      categoryId: String(src.categoryId ?? "comida").slice(0, 40),
       members,
       items,
       payments,
@@ -332,6 +335,10 @@ export const Schema = {
           }
         : {}),
       ...(e.cardTax ? { cardTax: true } : {}),
+      // Gasto personal que viene de un gasto compartido (lo maneja core/shared-personal.js)
+      ...(typeof e.shared?.group === "string" && typeof e.shared?.item === "string"
+        ? { shared: { group: e.shared.group, item: e.shared.item } }
+        : {}),
       ...(e.demo ? { demo: true } : {}),
     };
   },

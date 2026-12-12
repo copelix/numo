@@ -5,6 +5,7 @@ import { FX } from "../core/fx.js";
 import { Money } from "../core/money.js";
 import { Schema } from "../core/schema.js";
 import { Shared } from "../core/shared.js";
+import { SharedPersonal } from "../core/shared-personal.js";
 import * as Split from "../core/split.js";
 import {
   checkPayers,
@@ -20,7 +21,7 @@ import { Forms } from "./index.js";
 import { Dates } from "../lib/dates.js";
 import { attrs, html } from "../lib/html.js";
 import { $, $$, numberText, toNumber, uid } from "../lib/utils.js";
-import { currencyOptions, Field } from "../ui/fields.js";
+import { categoryOptions, currencyOptions, Field } from "../ui/fields.js";
 import { Modal } from "../ui/modal.js";
 import { Toast } from "../ui/toast.js";
 
@@ -76,6 +77,9 @@ export const SharedForms = {
                 autocomplete: "off",
               })
         }
+        ${Field.checkbox({ label: "Sumar mi parte a mis gastos (entra sola en estadísticas y presupuestos)", name: "personal", checked: existing ? existing.personal === "auto" : true, disabled: Boolean(existing?.expenseId && existing.personal !== "auto") })}
+        ${existing?.expenseId && existing.personal !== "auto" && html`<p class="hint-line field--full">Anotaste tu parte a mano. Para que entre sola, usá «Pasar a automático» en el grupo.</p>`}
+        ${Field.select({ label: "Categoría de mi parte", name: "categoryId", value: existing?.categoryId ?? (st.categories.some(c => c.id === "comida") ? "comida" : Finance.defaultCategoryId()), options: categoryOptions(), full: true })}
         ${Field.input({ label: existing ? "Sumar personas" : "Con quién", name: "more", maxlength: 400, placeholder: "Pitote, Garu, Baren", autocomplete: "off", full: true, required: !existing, hint: "Separá los nombres con comas." })}
       </div>`,
       focus: existing ? null : 'input[name="name"]',
@@ -85,6 +89,7 @@ export const SharedForms = {
         (() => {
           Store.commitWithUndo(`Eliminaste “${existing.name}”.`, state => {
             state.shared = state.shared.filter(x => x.id !== id);
+            SharedPersonal.sync(state); // se van también tus gastos vinculados
           });
           Router.go("compartidos");
         }),
@@ -116,6 +121,10 @@ export const SharedForms = {
             currency: data.currency,
             dolar: data.dolar,
             members,
+            categoryId: data.categoryId,
+            // Si ya anotaste tu parte a mano, se queda apagado hasta "Pasar a automático"
+            personal:
+              existing?.expenseId && existing.personal !== "auto" ? "off" : data.personal === "on" ? "auto" : "off",
           };
           if (existing) {
             const target = state.shared.find(x => x.id === id);
@@ -126,6 +135,7 @@ export const SharedForms = {
           } else {
             state.shared.push(Schema.sharedEvent({ id: newId, ...values, items: [], payments: [] }));
           }
+          SharedPersonal.sync(state);
         });
         UIState.sharedId = newId;
         if (Router.current() !== "compartido") Router.go("compartido");
@@ -217,6 +227,7 @@ export const SharedForms = {
           Store.commitWithUndo(`Sacaste “${existing.description}”.`, state => {
             const target = state.shared.find(x => x.id === eventId);
             target.items = target.items.filter(x => x.id !== itemId);
+            SharedPersonal.sync(state);
           })),
       onSubmit: (data, form) => {
         const draft = this.readItem(form, ev);
@@ -251,6 +262,7 @@ export const SharedForms = {
             Object.assign(item, values);
           } else target.items.push({ id: uid(), ...values });
           delete target.demo;
+          SharedPersonal.sync(state);
         });
         Toast.show(existing ? "Gasto actualizado." : `Agregaste ${values.description}.`);
       },
@@ -635,6 +647,30 @@ export const SharedForms = {
             });
         });
       },
+    });
+  },
+
+  /**
+   * "Pasar a automático": borra el gasto de "mi parte" anotado a mano y lo reemplaza por los
+   * vinculados, uno por cada gasto del grupo donde tenés parte. Se puede deshacer.
+   */
+  async sharedAuto(eventId) {
+    const ev = Shared.find(eventId);
+    if (!ev) return;
+    const manual = ev.expenseId && Store.state.expenses.find(e => e.id === ev.expenseId);
+    const count = ev.items.filter(it => (Split.shares(it)[Shared.me(ev)] ?? 0) > 0).length;
+    const ok = await Modal.confirm({
+      title: "Pasar a automático",
+      message: `${manual ? `Se borra el gasto que anotaste a mano (“${manual.description}”, ${Money.format(manual.amount, manual.currency)}) y tu parte` : "Tu parte"} se reemplaza por ${count} ${count === 1 ? "gasto vinculado" : "gastos vinculados"}, uno por cada gasto del grupo donde tenés parte. Si cambia un gasto del grupo, cambia el tuyo. Lo podés deshacer.`,
+      confirmLabel: "Pasar a automático",
+    });
+    if (!ok) return;
+    Store.commitWithUndo("Tu parte ahora entra sola en tus gastos.", state => {
+      const target = state.shared.find(x => x.id === eventId);
+      if (target.expenseId) state.expenses = state.expenses.filter(e => e.id !== target.expenseId);
+      delete target.expenseId;
+      target.personal = "auto";
+      SharedPersonal.sync(state);
     });
   },
 
