@@ -3,6 +3,7 @@ import { Router } from "./router.js";
 import { UIState } from "./state.js";
 import { Demo } from "../core/demo.js";
 import { Finance } from "../core/finance.js";
+import { PaymentMethods } from "../core/payment-methods.js";
 import { IpcSync } from "../core/inflation.js";
 import { Shared } from "../core/shared.js";
 import { Store } from "../core/store.js";
@@ -109,6 +110,8 @@ export const Actions = {
   "export-json": () => Transfer.exportJSON(),
   "export-csv": () => Transfer.exportCSV(),
   "export-sheet": () => Forms.exportSheet(),
+  "remove-payment-method": method =>
+    Store.commitWithUndo(`Quitaste “${method}” de la lista.`, state => PaymentMethods.forget(state, method)),
   "ipc-refresh": async (_id, el) => {
     el.disabled = true;
     el.textContent = "Buscando…";

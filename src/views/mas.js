@@ -1,4 +1,4 @@
-import { CURRENCIES, DOLAR_SOURCES, ROUTES } from "../config.js";
+import { CURRENCIES, DOLAR_SOURCES, PAYMENT_METHODS, ROUTES } from "../config.js";
 import { Finance } from "../core/finance.js";
 import { Inflation } from "../core/inflation.js";
 import { Money } from "../core/money.js";
@@ -125,6 +125,18 @@ export const MasViews = {
           ${Field.select({ label: "Tema", name: "theme", value: s.theme, options: Theme.OPTIONS, id: "set-theme", "data-setting": "theme", full: true })}
           ${Field.checkbox({ label: "Registrar automáticamente los cobros de suscripciones como gastos", name: "autoLogSubscriptions", checked: s.autoLogSubscriptions, id: "set-autolog", "data-setting": "autoLogSubscriptions" })}
         </div>
+      </section>
+      <section class="card narrow section" id="metodos-de-pago">
+        <header class="card__head"><h2 class="card__title">Métodos de pago propios</h2></header>
+        ${
+          s.paymentMethods.length
+            ? html`<ul class="list">${s.paymentMethods.map(
+                m => html`<li class="item"><span class="item__body"><span class="item__title"><span>${m}</span></span></span>
+                <button type="button" class="btn btn--compact" data-action="remove-payment-method" data-id="${m}" aria-label="Quitar ${m} de la lista">Quitar</button></li>`,
+              )}</ul>`
+            : html`<p class="small muted">Todavía no tenés. Los que escribas en “Otro…” al cargar un gasto aparecen acá.</p>`
+        }
+        <p class="small muted" style="margin-top:12px">Quitar uno lo saca de la lista al cargar; los gastos que ya lo usan quedan igual. Los de Numo (${PAYMENT_METHODS.join(", ")}) no se quitan.</p>
       </section>`;
   },
 
@@ -172,7 +184,7 @@ export const MasViews = {
         <header class="card__head"><h2 class="card__title">Dólar tarjeta</h2>${s.baseCurrency === "ARS" && html`<span class="badge">${Money.format(Money.cardRate(), "ARS")}</span>`}</header>
         <p class="small muted" style="margin-bottom:12px">Cuando pagás en pesos algo en dólares con tarjeta (Spotify, iCloud, compras afuera), te cobran una percepción de Ganancias. Numo la suma en las suscripciones y gastos que tengan tildado "Lo pago con tarjeta en pesos". Si pagás el resumen con tus dólares, no se cobra: destildalo.</p>
         <div class="form-grid">
-          ${Field.number({ label: "Impuestos de la tarjeta (%)", name: "cardTax", value: s.cardTax, id: "set-cardtax", "data-setting": "cardTax", hint: "Hoy es 30% (percepción de Ganancias, RG 5617)." })}
+          ${Field.number({ label: "Impuestos de la tarjeta (%)", name: "cardTax", value: s.cardTax, id: "set-cardtax", "data-setting": "cardTax", hint: `Numo calcula con ${Money.cardTax()}% (percepción de Ganancias, RG 5617). Si cambia la ley, cambialo acá.` })}
           <p class="small muted" style="align-self:center">Oficial ${Money.format(oficial, "ARS")} + ${s.cardTax}% = <strong>${Money.format(Money.cardRate(), "ARS")}</strong> por dólar.${auto && s.dolar.source !== "oficial" ? " Con tarjeta siempre se usa el oficial." : ""}</p>
         </div>
       </section>

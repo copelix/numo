@@ -372,3 +372,64 @@ test("programa un aumento de un ingreso fijo para los próximos cobros", async (
   expect(await app(page, n => n.Store.state.incomes.find(i => i.id === "fijo").raises)).toBeUndefined();
   expect(errors).toEqual([]);
 });
+
+test("suscripciones y cuotas: el tilde de tarjeta sigue al método de pago, y se puede escribir uno propio", async ({
+  context,
+}) => {
+  const { page, errors } = await open(context, new Map());
+  const modal = page.locator("#modal");
+  const tax = modal.locator('input[name="cardTax"]');
+  const method = modal.locator('select[name="paymentMethod"]');
+
+  // Suscripción nueva en dólares: arranca sin marcar
+  await app(page, n => n.Forms.subscription());
+  await modal.locator('input[name="name"]').fill("Hosting");
+  await modal.locator('input[name="amount"]').fill("10");
+  await modal.locator('select[name="currency"]').selectOption("USD");
+  await expect(tax).not.toBeChecked();
+  await modal.getByText("Más opciones").click();
+  await method.selectOption("Tarjeta de débito");
+  await expect(tax).toBeChecked();
+  await method.selectOption("Efectivo");
+  await expect(tax).not.toBeChecked();
+
+  // "Otro": aparece el campo y se guarda lo escrito
+  const other = modal.locator('input[name="paymentMethodOther"]');
+  await expect(other).toBeHidden();
+  await method.selectOption({ label: "Otro…" });
+  await expect(other).toBeVisible();
+  // Con "Otro" el tilde no se adivina por el texto: arranca sin marcar aunque diga "tarjeta"
+  await expect(tax).not.toBeChecked();
+  await other.fill("Tarjeta Visa");
+  await expect(tax).not.toBeChecked();
+  await other.fill("Ualá");
+  await modal.locator('button[type="submit"]').click();
+  await expect(modal).not.toBeVisible();
+  const sub = await app(page, n => n.Store.state.subscriptions.find(s => s.name === "Hosting"));
+  expect(sub.paymentMethod).toBe("Ualá");
+  expect(sub.cardTax).toBeUndefined();
+
+  // El método propio queda en la lista la próxima vez
+  await app(page, n => n.Forms.subscription());
+  await modal.getByText("Más opciones").click();
+  await expect(method.locator("option", { hasText: "Ualá" })).toHaveCount(1);
+  await modal.getByRole("button", { name: "Cancelar" }).click();
+
+  // Se puede quitar desde Ajustes: sale de la lista y la suscripción que lo usa queda igual
+  await app(page, n => n.Router.go("ajustes"));
+  await page.getByRole("button", { name: "Quitar Ualá de la lista" }).click();
+  await expect(page.getByRole("button", { name: "Quitar Ualá de la lista" })).toHaveCount(0);
+  expect(await app(page, n => n.Store.state.settings.paymentMethods)).toEqual([]);
+  expect(await app(page, n => n.Store.state.subscriptions.find(s => s.name === "Hosting").paymentMethod)).toBe("Ualá");
+  await app(page, n => n.Forms.subscription());
+  await modal.getByText("Más opciones").click();
+  await expect(method.locator("option", { hasText: "Ualá" })).toHaveCount(0);
+  await modal.getByRole("button", { name: "Cancelar" }).click();
+
+  // Cuota nueva: viene con tarjeta de crédito, así que arranca marcado
+  await app(page, n => n.Forms.installment());
+  await modal.locator('select[name="currency"]').selectOption("USD");
+  await expect(method).toHaveValue("Tarjeta de crédito");
+  await expect(tax).toBeChecked();
+  expect(errors).toEqual([]);
+});

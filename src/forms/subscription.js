@@ -1,6 +1,7 @@
 import { FREQUENCIES, STATUSES, USAGE } from "../config.js";
 import { Finance } from "../core/finance.js";
 import { Money } from "../core/money.js";
+import { PaymentMethods } from "../core/payment-methods.js";
 import { nextOnOrAfter } from "../core/schema.js";
 import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
@@ -43,7 +44,7 @@ export const SubscriptionForms = {
         ${Field.input({ label: "Próximo pago", name: "nextDate", type: "date", value: s.nextDate, required: true })}
         ${Field.select({ label: "Categoría", name: "categoryId", value: s.categoryId, options: categoryOptions() })}
         ${Field.select({ label: "Estado", name: "status", value: s.status, options: Object.entries(STATUSES) })}
-        ${Field.cardTax(existing ? Boolean(s.cardTax) : true, s.currency)}
+        ${Field.cardTax(existing ? Boolean(s.cardTax) : Field.isCard(s.paymentMethod), s.currency)}
         <details class="field--full more"${attrs({ open: Boolean(existing && (s.paymentMethod || s.notes || s.usage)) })}>
           <summary>Más opciones</summary>
           <div class="form-grid">
@@ -81,13 +82,14 @@ export const SubscriptionForms = {
           nextDate,
           anchorDay,
           categoryId: data.categoryId,
-          paymentMethod: data.paymentMethod.trim(),
+          paymentMethod: Field.readPaymentMethod(data),
           notes: data.notes.trim(),
           status: data.status,
           usage: data.usage,
           cardTax: data.cardTax === "on" && data.currency !== "ARS",
         };
         Store.commit(state => {
+          PaymentMethods.remember(state, values.paymentMethod);
           if (existing) {
             const target = state.subscriptions.find(x => x.id === id);
             if (target.amount !== amount || target.currency !== data.currency)

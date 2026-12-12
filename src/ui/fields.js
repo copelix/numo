@@ -1,5 +1,6 @@
-import { CURRENCIES, PAYMENT_METHODS } from "../config.js";
+import { CURRENCIES } from "../config.js";
 import { Money } from "../core/money.js";
+import { PaymentMethods } from "../core/payment-methods.js";
 import { Store } from "../core/store.js";
 import { attrs, html } from "../lib/html.js";
 import { $, numberText } from "../lib/utils.js";
@@ -53,36 +54,72 @@ export const Field = {
     return html`<label class="check field--full" data-cardtax${attrs({ hidden: currency === "ARS" })}><input type="checkbox" name="cardTax"${attrs({ checked })}><span>Lo pago con tarjeta en pesos (suma ${Money.cardTax()}% de impuestos)</span></label>`;
   },
   /** Método de pago: una lista con los habituales y los que ya usaste. */
+  /**
+   * Método de pago: una lista con los habituales y los que ya usaste, más "Otro…",
+   * que abre un campo para escribir uno propio. Leerlo con Field.readPaymentMethod(data).
+   */
   paymentMethod({ value = "", full } = {}) {
-    const used = [...Store.state.subscriptions, ...Store.state.expenses, ...Store.state.installments]
-      .map(x => x.paymentMethod)
-      .filter(Boolean);
-    const all = [...new Set([...PAYMENT_METHODS, ...used, ...(value ? [value] : [])])];
-    return this.select({
+    // Los de Numo, los propios y, si se está editando algo con un método que se quitó de la lista, ese también
+    const all = [...new Set([...PaymentMethods.list(Store.state), ...(value ? [value] : [])])];
+    return html`${this.select({
       label: "Método de pago",
       name: "paymentMethod",
       value,
-      options: [["", "Sin especificar"], ...all.map(m => [m, m])],
+      options: [["", "Sin especificar"], ...all.map(m => [m, m]), [OTHER_PAYMENT, "Otro…"]],
       full,
-    });
+    })}<span class="${full ? "field--full" : ""}" data-payment-other hidden>${this.input({ label: "¿Cuál?", name: "paymentMethodOther", maxlength: 40, placeholder: "Ualá, Cuenta DNI, cheque…", autocomplete: "off" })}</span>`;
   },
-  /** Muestra u oculta el campo anterior cuando cambia la moneda, y lo marca solo si elegís pagar con tarjeta. */
+  /** Lo que se eligió en el campo anterior: el de la lista o el escrito en "Otro". */
+  readPaymentMethod(data) {
+    const chosen = String(data.paymentMethod ?? "");
+    return (chosen === OTHER_PAYMENT ? String(data.paymentMethodOther ?? "") : chosen).trim().slice(0, 40);
+  },
+  /** Pone un método (de la lista o propio) y avisa el cambio, así el tilde de tarjeta se acomoda solo. */
+  setPaymentMethod(form, value) {
+    const select = $('select[name="paymentMethod"]', form);
+    if (!select) return;
+    const listed = [...select.options].some(o => o.value === value);
+    select.value = listed ? value : OTHER_PAYMENT;
+    if (!listed) $('input[name="paymentMethodOther"]', form).value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  },
+  /** ¿Es una tarjeta de la lista (crédito o débito)? Con las dos se cobra la percepción en moneda extranjera. */
+  isCard: method => PaymentMethods.isCard(method),
+  /**
+   * El tilde de tarjeta: se ve solo si la moneda no es pesos y se marca solo al elegir crédito o débito.
+   * También muestra el campo "¿Cuál?" cuando el método es "Otro".
+   */
   wireCardTax(form) {
     const currency = $('select[name="currency"]', form);
     const field = $("[data-cardtax]", form);
+    const method = $('select[name="paymentMethod"]', form);
+    const other = $('input[name="paymentMethodOther"]', form);
+    if (method) {
+      const showOther = () => {
+        const on = method.value === OTHER_PAYMENT;
+        $("[data-payment-other]", form).hidden = !on;
+        other.required = on;
+      };
+      method.addEventListener("change", () => {
+        showOther();
+        if (method.value === OTHER_PAYMENT) other.focus();
+        // Con "Otro" no se adivina por el texto: el tilde arranca sin marcar y lo decide la persona
+        if (field) $("input", field).checked = this.isCard(method.value);
+      });
+      showOther();
+    }
     if (!currency || !field) return;
     const sync = () => {
       field.hidden = currency.value === "ARS";
     };
     currency.addEventListener("change", sync);
-    $('select[name="paymentMethod"]', form)?.addEventListener("change", e => {
-      $("input", field).checked = /tarjeta/i.test(e.target.value);
-    });
     form.addEventListener("click", () => setTimeout(sync, 0)); // los "recientes" cambian la moneda sin evento
   },
   checkbox({ label, name, checked, full = true, ...rest }) {
     return html`<label class="check${full ? " field--full" : ""}"><input type="checkbox" name="${name}"${attrs({ checked, ...rest })}><span>${label}</span></label>`;
   },
 };
+/** Valor interno de la opción "Otro…" del método de pago. */
+export const OTHER_PAYMENT = "__otro";
 export const currencyOptions = () => CURRENCIES.map(c => [c, c]);
 export const categoryOptions = () => Store.state.categories.map(c => [c.id, `${c.icon} ${c.name}`]);

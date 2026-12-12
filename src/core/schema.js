@@ -10,6 +10,7 @@ import {
   STATUSES,
   USAGE,
 } from "../config.js";
+import { PaymentMethods } from "./payment-methods.js";
 import { Dates } from "../lib/dates.js";
 import { asArray, clamp, deepClone, isHexColor, toNumber, uid } from "../lib/utils.js";
 import { Theme } from "../ui/theme.js";
@@ -31,6 +32,7 @@ export function createInitialState() {
       ipc: {},
       rates: { ...DEFAULT_RATES },
       dolar: { source: "oficial", oficial: 0, quoteAt: "" },
+      paymentMethods: [],
     },
     categories: deepClone(DEFAULT_CATEGORIES),
     subscriptions: [],
@@ -74,6 +76,10 @@ export const Schema = {
         ipc[key] = clamp(Number(value), -50, 100);
     }
     settings.ipc = ipc;
+    // Métodos de pago propios; en datos de antes, los que ya aparecen en gastos, suscripciones y cuotas
+    settings.paymentMethods = Array.isArray(src.settings?.paymentMethods)
+      ? PaymentMethods.normalize(src.settings.paymentMethods)
+      : PaymentMethods.fromData(src);
     // Lo que trajo la app sola del INDEC (ver core/inflation.js)
     const official = {};
     for (const [key, value] of Object.entries(src.settings?.ipcOfficial ?? {})) {
