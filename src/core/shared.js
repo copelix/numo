@@ -1,4 +1,5 @@
 import { Money } from "./money.js";
+import * as Split from "./split.js";
 import { Store } from "./store.js";
 import { Dates } from "../lib/dates.js";
 import { html } from "../lib/html.js";
@@ -13,63 +14,71 @@ export const Shared = {
   find(id) {
     return Store.state.shared.find(x => x.id === id) ?? null;
   },
+  name(ev, memberId) {
+    return ev.members.find(m => m.id === memberId)?.name ?? "?";
+  },
+  /** El primer miembro sos vos. */
+  me: ev => ev.members[0].id,
+  /** Total del grupo en su moneda, con la cotización guardada en cada gasto. */
   total(ev) {
-    return ev.items.reduce((t, it) => t + it.amount, 0);
+    return ev.items.reduce((t, it) => t + it.amount * (it.currency === ev.currency ? 1 : it.rate || 0), 0);
   },
-  /** Por persona: lo que puso, lo que le toca y la diferencia (positivo: le deben). */
-  balances(ev) {
-    const rows = ev.people.map(name => ({ name, paid: 0, share: 0, balance: 0 }));
-    for (const it of ev.items) {
-      rows[it.paidBy].paid += it.amount;
-      const part = it.amount / it.among.length;
-      for (const i of it.among) rows[i].share += part;
-    }
-    for (const r of rows) r.balance = r.paid - r.share;
-    return rows;
-  },
-  /** La menor cantidad de transferencias para quedar a mano. */
-  transfers(ev) {
-    const cents = n => Math.round(n * 100);
-    const debtors = [],
-      creditors = [];
-    this.balances(ev).forEach((r, i) => {
-      const c = cents(r.balance);
-      if (c < -50) debtors.push({ i, left: -c });
-      else if (c > 50) creditors.push({ i, left: c });
-    });
-    debtors.sort((a, b) => b.left - a.left);
-    creditors.sort((a, b) => b.left - a.left);
-    const out = [];
-    let d = 0,
-      c = 0;
-    while (d < debtors.length && c < creditors.length) {
-      const amount = Math.min(debtors[d].left, creditors[c].left);
-      if (amount > 50) out.push({ from: debtors[d].i, to: creditors[c].i, amount: amount / 100 });
-      debtors[d].left -= amount;
-      creditors[c].left -= amount;
-      if (debtors[d].left <= 50) d++;
-      if (creditors[c].left <= 50) c++;
-    }
+  /** Total por moneda original: { ARS: 120000, USD: 40 }. */
+  totalsByCurrency(ev) {
+    const out = {};
+    for (const it of ev.items) out[it.currency] = (out[it.currency] ?? 0) + it.amount;
     return out;
   },
-  myBalance(ev) {
-    return this.balances(ev)[0].balance;
+  balances: ev => Split.balances(ev),
+  transfers: ev => Split.transfers(ev),
+  isSettled: ev => Split.isSettled(ev),
+  currencies: ev => Split.currencies(ev),
+  /** Lo que te toca de todos los gastos, en la moneda del grupo, con la cotización guardada en cada uno. */
+  myShareInGroupCurrency(ev) {
+    const me = this.me(ev);
+    return ev.items.reduce((t, it) => {
+      const mine = Split.shares(it)[me] ?? 0;
+      return t + mine * (it.currency === ev.currency ? 1 : it.rate || 0);
+    }, 0);
+  },
+  /** Tu saldo por moneda, solo las que no dan cero: { USD: 40, ARS: -12000 }. */
+  myBalances(ev) {
+    const row = this.balances(ev)[0];
+    return Object.fromEntries(
+      Object.entries(row.by)
+        .map(([cur, c]) => [cur, c.balance])
+        .filter(([, b]) => Math.abs(b) > Split.TOLERANCE),
+    );
+  },
+  /** "Te deben US$ 40 y $ 12.000" / "Debés $ 5.000" / "Te deben US$ 40 y debés $ 12.000". */
+  describe(byCurrency, { you = true } = {}) {
+    const parts = Object.entries(byCurrency);
+    if (!parts.length) return "A mano";
+    const list = items => (items.length > 1 ? `${items.slice(0, -1).join(", ")} y ${items.at(-1)}` : items[0]);
+    const pos = parts.filter(([, b]) => b > 0).map(([c, b]) => Money.format(b, c));
+    const neg = parts.filter(([, b]) => b < 0).map(([c, b]) => Money.format(-b, c));
+    const owed = pos.length ? `${you ? "Te deben" : "Le deben"} ${list(pos)}` : "";
+    const owes = neg.length ? `${you ? (owed ? "debés" : "Debés") : owed ? "debe" : "Debe"} ${list(neg)}` : "";
+    return [owed, owes].filter(Boolean).join(" y ");
   },
   summary(ev) {
-    const f = n => Money.format(n, ev.currency);
+    const name = id => this.name(ev, id);
+    const totals = Object.entries(this.totalsByCurrency(ev)).map(([c, t]) => Money.format(t, c));
     const lines = [
       `${ev.name} · ${Dates.formatShort(ev.date)}`,
-      `Total: ${f(this.total(ev))} entre ${ev.people.length} personas`,
+      `Total: ${totals.join(" + ") || Money.format(0, ev.currency)} entre ${ev.members.length} personas`,
       "",
     ];
     for (const it of ev.items) {
-      const among =
-        it.among.length === ev.people.length ? "" : ` (entre ${it.among.map(i => ev.people[i]).join(", ")})`;
-      lines.push(`• ${it.description}: ${f(it.amount)}, pagó ${ev.people[it.paidBy]}${among}`);
+      const among = it.split.among;
+      const who = among.length === ev.members.length ? "" : ` (entre ${among.map(name).join(", ")})`;
+      const payers = it.payers.map(p => name(p.m)).join(" y ");
+      lines.push(`• ${it.description}: ${Money.format(it.amount, it.currency)}, pagó ${payers}${who}`);
     }
     const transfers = this.transfers(ev);
     lines.push("", transfers.length ? "Para quedar a mano:" : "Estamos a mano.");
-    for (const t of transfers) lines.push(`→ ${ev.people[t.from]} le pasa ${f(t.amount)} a ${ev.people[t.to]}`);
+    for (const t of transfers)
+      lines.push(`→ ${name(t.from)} le pasa ${Money.format(t.amount, t.currency)} a ${name(t.to)}`);
     lines.push("", "Hecho con Numo");
     return lines.join("\n");
   },

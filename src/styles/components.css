@@ -1982,3 +1982,22 @@ input[list]::-webkit-calendar-picker-indicator {
 .raise__fields {
   margin-top: 4px;
 }
+
+/* Saldos de un grupo compartido: nombre y saldo arriba, el detalle abajo con todo el ancho */
+.mini-list--balances li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  row-gap: 2px;
+}
+.mini-list--balances .delta {
+  max-width: 62vw;
+  text-align: right;
+  white-space: normal;
+}
+.mini-list--balances small {
+  grid-column: 1 / -1;
+}
+.shared-rate {
+  margin: 0;
+}

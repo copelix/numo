@@ -47,7 +47,26 @@ export async function watchErrors(page) {
       body: JSON.stringify(IPC),
     }),
   );
-  await page.context().route("https://api.argentinadatos.com/**", r => r.abort());
+  // ArgentinaDatos: cotizaciones del dólar simuladas; la inflación de respaldo no se usa
+  await page.context().route("https://api.argentinadatos.com/**", r => {
+    const m = /cotizaciones\/dolares\/(\w+)\/(\d{4})\/(\d{2})\/(\d{2})$/.exec(r.request().url());
+    if (!m) return r.abort();
+    const venta = { bolsa: 1665.4, blue: 1680, oficial: 1655, tarjeta: 2151.5 }[m[1]];
+    return r.fulfill({
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ casa: m[1], compra: venta - 10, venta, fecha: `${m[2]}-${m[3]}-${m[4]}` }),
+    });
+  });
+  // Frankfurter (BCE): 1 USD = 0,92421 EUR
+  await page.context().route("https://api.frankfurter.dev/**", r => {
+    const symbol = new URL(r.request().url()).searchParams.get("symbols");
+    return r.fulfill({
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ amount: 1, base: "USD", date: "2026-12-11", rates: { [symbol]: 0.92421 } }),
+    });
+  });
   return errors;
 }
 

@@ -39,8 +39,12 @@ export const MasViews = {
     const cuotasText = activeCuotas.length
       ? `${activeCuotas.length} ${activeCuotas.length === 1 ? "compra" : "compras"} en curso · ${Money.format(Finance.installmentsInMonth(Dates.monthKey(0)))} este mes`
       : "Compras en cuotas que se registran solas cada mes";
-    const openShared = st.shared.filter(x => !x.settled);
-    const owed = openShared.reduce((t, x) => t + Money.convert(Shared.myBalance(x), x.currency), 0);
+    const openShared = st.shared.filter(x => !Shared.isSettled(x));
+    // Aproximado en tu moneda: suma tus saldos de cada moneda con las cotizaciones de Ajustes
+    const owed = openShared.reduce(
+      (t, x) => t + Object.entries(Shared.myBalances(x)).reduce((s, [cur, b]) => s + Money.convert(b, cur), 0),
+      0,
+    );
     const sharedText = openShared.length
       ? `${openShared.length} ${openShared.length === 1 ? "cuenta abierta" : "cuentas abiertas"}${Math.abs(owed) >= 1 ? ` · ${owed > 0 ? "te deben" : "debés"} ${Money.format(Math.abs(owed))}` : " · a mano"}`
       : "Asados, viajes y salidas: quién le debe a quién";

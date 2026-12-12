@@ -89,7 +89,7 @@ test("gastos compartidos: divide, calcula quién le paga a quién y arma el resu
   await app(page, n => n.Router.go("compartidos"));
   await page.getByRole("button", { name: "Nuevo" }).click();
   await page.fill('input[name="name"]', "Viaje a Bariloche");
-  await page.fill('input[name="person-0"]', "Mateo");
+  await page.fill('input[name="member-new"]', "Mateo");
   await page.fill('input[name="more"]', "Sofía, Martín");
   await page.locator('.modal button[type="submit"]').click();
   // Se abre solo el primer gasto
@@ -432,4 +432,103 @@ test("suscripciones y cuotas: el tilde de tarjeta sigue al método de pago, y se
   await expect(method).toHaveValue("Tarjeta de crédito");
   await expect(tax).toBeChecked();
   expect(errors).toEqual([]);
+});
+
+test("gastos compartidos en varias monedas: cotización automática, saldos por moneda y saldar en una", async ({
+  context,
+}) => {
+  const { page, errors } = await open(context, new Map());
+  const modal = page.locator("#modal");
+  await app(page, n => n.Router.go("compartidos"));
+  await page.getByRole("button", { name: "Nuevo" }).click();
+  await page.fill('input[name="name"]', "Viaje a Brasil");
+  await page.fill('input[name="member-new"]', "Mateo");
+  await page.fill('input[name="more"]', "Sofía");
+  await expect(modal.locator('select[name="dolar"]')).toHaveValue("bolsa");
+  await modal.locator('button[type="submit"]').click();
+
+  // Gasto en dólares: la cotización MEP del día se busca sola y se puede ver de dónde salió
+  await page.fill('input[name="description"]', "Hotel");
+  await page.fill('input[name="amount"]', "80");
+  await modal.locator('select[name="currency"]').selectOption("USD");
+  await expect(modal.locator('input[name="rate"]')).toHaveValue("1665,4");
+  await expect(modal.locator("[data-rate-status]")).toContainText("ArgentinaDatos (dólar MEP)");
+  await modal.locator('button[type="submit"]').click();
+  await expect(modal).not.toBeVisible();
+
+  // Gasto en pesos que pagó Sofía
+  await page.locator('[data-action="add-shared-item"]').click();
+  await page.fill('input[name="description"]', "Súper");
+  await page.fill('input[name="amount"]', "24000");
+  await modal.locator('select[name="paidBy"]').selectOption({ label: "Sofía" });
+  await modal.locator('button[type="submit"]').click();
+  await expect(modal).not.toBeVisible();
+
+  const item = await app(page, n =>
+    n.Store.state.shared.find(g => g.name === "Viaje a Brasil").items.find(i => i.description === "Hotel"),
+  );
+  expect(item).toMatchObject({ amount: 80, currency: "USD", rate: 1665.4, rateSource: "ArgentinaDatos (dólar MEP)" });
+
+  // Saldos separados por moneda
+  await expect(page.getByText("Sofía → Mateo")).toBeVisible();
+  await expect(page.getByText("Mateo → Sofía")).toBeVisible();
+  await expect(page.locator(".mini-list")).toContainText(/Te deben US\$\s?40 y debés \$\s?12\.000/);
+
+  // Pasar todo a pesos y saldar
+  await page.getByRole("button", { name: "Pasar todo a una moneda" }).click();
+  await expect(modal.locator('input[data-cur="USD"]')).toHaveValue("1665,4");
+  await modal.locator('input[data-cur="USD"]').fill("1650");
+  await expect(modal.locator("[data-convert-preview]")).toContainText(/Sofía → Mateo\s*\$\s?54\.000/);
+  await modal.getByRole("button", { name: "Saldar así" }).click();
+  await expect(page.locator(".card__head .badge")).toHaveText("Saldado");
+  await expect(page.getByText("Todo pasado a ARS")).toBeVisible();
+  expect(await app(page, n => n.Shared.isSettled(n.Store.state.shared.find(g => g.name === "Viaje a Brasil")))).toBe(
+    true,
+  );
+  // El gasto en dólares sigue con su cotización de cuando se cargó
+  expect(
+    await app(
+      page,
+      n => n.Store.state.shared.find(g => g.name === "Viaje a Brasil").items.find(i => i.description === "Hotel").rate,
+    ),
+  ).toBe(1665.4);
+  expect(errors).toEqual([]);
+});
+
+test("gasto compartido sin conexión: usa la última cotización guardada o pide escribirla", async ({ context }) => {
+  const { page } = await open(context, new Map());
+  const modal = page.locator("#modal");
+  await app(page, n =>
+    n.Store.commit(state => {
+      state.shared.push(
+        n.Schema.sharedEvent({
+          id: "g",
+          name: "Cena",
+          members: [
+            { id: "m1", name: "Yo" },
+            { id: "m2", name: "Ana" },
+          ],
+          items: [],
+          payments: [],
+        }),
+      );
+    }),
+  );
+  await page.context().unroute("https://api.argentinadatos.com/**");
+  await page.context().route("https://api.argentinadatos.com/**", r => r.abort());
+  await app(page, n => n.Forms.sharedItem("g"));
+  await modal.locator('select[name="currency"]').selectOption("USD");
+  await expect(modal.locator("[data-rate-status]")).toContainText("Escribila a mano");
+  await expect(modal.locator('input[name="rate"]')).toHaveValue("");
+  // Con una guardada en el dispositivo, la usa y avisa
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "numo:fx",
+      JSON.stringify({ "USD>ARS|bolsa": { rate: 1500, source: "ArgentinaDatos (dólar MEP)", date: "2026-12-01" } }),
+    ),
+  );
+  await modal.locator('select[name="currency"]').selectOption("ARS");
+  await modal.locator('select[name="currency"]').selectOption("USD");
+  await expect(modal.locator('input[name="rate"]')).toHaveValue("1500");
+  await expect(modal.locator("[data-rate-status]")).toContainText("Sin conexión");
 });

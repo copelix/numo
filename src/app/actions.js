@@ -150,14 +150,9 @@ export const Actions = {
   "edit-shared-item": (id, el) => Forms.sharedItem(el.dataset.event, id),
   "share-shared": id => Shared.share(id),
   "shared-mine": id => Forms.sharedMine(id),
-  "toggle-shared-settled": id =>
-    Store.commit(state => {
-      const ev = state.shared.find(x => x.id === id);
-      if (ev) {
-        ev.settled = !ev.settled;
-        delete ev.demo;
-      }
-    }),
+  "settle-shared": id => Forms.settleShared(id),
+  "shared-convert": id => Forms.sharedConvert(id),
+  "remove-shared-payment": (id, el) => Forms.removeSharedPayment(el.dataset.event, id),
   "auth-signup": () => Forms.auth("signup"),
   "auth-login": () => Forms.auth("login"),
   "auth-later": () => {

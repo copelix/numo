@@ -46,7 +46,7 @@ describe("Schema.normalize", () => {
       people: ["Yo", "Sofía"],
       items: [{ description: "Nafta", amount: 100, paidBy: 9, among: [7, 1, 1] }],
     });
-    expect(ev.items[0]).toMatchObject({ paidBy: 1, among: [1] });
+    expect(ev.items[0]).toMatchObject({ payers: [{ m: "m2", amount: 100 }], split: { mode: "equal", among: ["m2"] } });
   });
 
   it("guarda solo meses válidos de inflación", () => {

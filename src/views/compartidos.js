@@ -1,6 +1,7 @@
 import { UIState } from "../app/state.js";
 import { Money } from "../core/money.js";
 import { Shared } from "../core/shared.js";
+import { shares, TOLERANCE } from "../core/split.js";
 import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
 import { attrs, html } from "../lib/html.js";
@@ -13,13 +14,21 @@ export const CompartidosViews = {
   /* ---------- Gastos compartidos ---------- */
   compartidos() {
     const st = Store.state;
-    const list = [...st.shared].sort((a, b) => Number(a.settled) - Number(b.settled) || b.date.localeCompare(a.date));
+    const settled = new Map(st.shared.map(ev => [ev.id, Shared.isSettled(ev)]));
+    const list = [...st.shared].sort(
+      (a, b) => Number(settled.get(a.id)) - Number(settled.get(b.id)) || b.date.localeCompare(a.date),
+    );
     const status = ev => {
-      if (ev.settled) return html`<span class="badge badge--muted">Saldado</span>`;
-      const b = Shared.myBalance(ev);
-      if (Math.abs(b) < 1) return html`<span class="badge badge--muted">A mano</span>`;
-      return html`<span class="badge${b < 0 ? " badge--soon" : ""}">${b > 0 ? "Te deben" : "Debés"} ${Money.format(Math.abs(b), ev.currency)}</span>`;
+      if (settled.get(ev.id)) return html`<span class="badge badge--muted">Saldado</span>`;
+      const mine = Shared.myBalances(ev);
+      if (!Object.keys(mine).length) return html`<span class="badge badge--muted">A mano</span>`;
+      const owes = Object.values(mine).some(b => b < 0);
+      return html`<span class="badge${owes ? " badge--soon" : ""}">${Shared.describe(mine)}</span>`;
     };
+    const totals = ev =>
+      Object.entries(Shared.totalsByCurrency(ev))
+        .map(([c, t]) => Money.format(t, c))
+        .join(" + ") || Money.format(0, ev.currency);
     return html`
       ${subHead({
         title: "Gastos compartidos",
@@ -29,13 +38,13 @@ export const CompartidosViews = {
       ${
         list.length
           ? html`<ul class="list">${list.map(
-              ev => html`<li><button type="button" class="item item--button${ev.settled ? " item--off" : ""}" data-action="open-shared" data-id="${ev.id}">
+              ev => html`<li><button type="button" class="item item--button${settled.get(ev.id) ? " item--off" : ""}" data-action="open-shared" data-id="${ev.id}">
             <span class="avatar" aria-hidden="true">${icon("users")}</span>
             <span class="item__body">
               <span class="item__title"><span>${ev.name}</span>${status(ev)}</span>
-              <span class="item__meta">${Dates.formatShort(ev.date)} · ${ev.people.length} personas · ${ev.items.length} ${ev.items.length === 1 ? "gasto" : "gastos"}</span>
+              <span class="item__meta">${Dates.formatShort(ev.date)} · ${ev.members.length} personas · ${ev.items.length} ${ev.items.length === 1 ? "gasto" : "gastos"}</span>
             </span>
-            <span class="item__end"><span class="item__amount">${Money.format(Shared.total(ev), ev.currency)}</span></span>
+            <span class="item__end"><span class="item__amount">${totals(ev)}</span></span>
           </button></li>`,
             )}</ul>`
           : html`<div class="card">${UI.empty({
@@ -50,35 +59,49 @@ export const CompartidosViews = {
   compartido() {
     const ev = Shared.find(UIState.sharedId);
     if (!ev) return Views.compartidos();
-    const f = n => Money.format(n, ev.currency);
-    const total = Shared.total(ev);
-    const balances = Shared.balances(ev);
+    const me = Shared.me(ev);
+    const name = id => Shared.name(ev, id);
+    const rows = Shared.balances(ev);
     const transfers = Shared.transfers(ev);
-    const all = ev.people.length;
-    const mine = balances[0];
+    const settled = Shared.isSettled(ev);
+    const currencies = Shared.currencies(ev);
+    const multi = currencies.length > 1;
+    const totals = Object.entries(Shared.totalsByCurrency(ev))
+      .map(([c, t]) => Money.format(t, c))
+      .join(" + ");
+    const myShare = Shared.myShareInGroupCurrency(ev);
     const myExpense = ev.expenseId && Store.state.expenses.find(e => e.id === ev.expenseId);
+    const byCurrency = row =>
+      Object.fromEntries(
+        Object.entries(row.by)
+          .map(([c, x]) => [c, x.balance])
+          .filter(([, b]) => Math.abs(b) > TOLERANCE),
+      );
     return html`
       ${subHead({
         title: ev.name,
-        subtitle: `${capitalize(Dates.formatLong(ev.date))} · ${all} personas · total ${f(total)}`,
+        subtitle: `${capitalize(Dates.formatLong(ev.date))} · ${ev.members.length} personas${totals ? ` · total ${totals}` : ""}`,
         actions: html`<button type="button" class="btn" data-action="edit-shared" data-id="${ev.id}">Editar</button>`,
         back: ["compartidos", "Compartidos"],
       })}
-      <div class="people section" aria-label="Personas">${ev.people.map((p, i) => html`<span class="person">${p}${i === 0 && " (vos)"}</span>`)}</div>
+      <div class="people section" aria-label="Personas">${ev.members.map(m => html`<span class="person">${m.name}${m.id === me && " (vos)"}</span>`)}</div>
       <div class="grid grid--wide section">
         <section class="card">
           <header class="card__head"><h2 class="card__title">Quién pagó qué</h2><button type="button" class="btn btn--primary btn--compact" data-action="add-shared-item" data-id="${ev.id}">${icon("plus", 18)}Agregar</button></header>
           ${
             ev.items.length
-              ? html`<ul class="list">${ev.items.map(
-                  it => html`<li><button type="button" class="item item--button" data-action="edit-shared-item" data-id="${it.id}" data-event="${ev.id}">
+              ? html`<ul class="list">${ev.items.map(it => {
+                  const among = it.split.among;
+                  const each = Object.values(shares(it))[0] ?? 0;
+                  const converted = it.currency !== ev.currency && it.rate > 0;
+                  return html`<li><button type="button" class="item item--button" data-action="edit-shared-item" data-id="${it.id}" data-event="${ev.id}">
                 <span class="item__body">
                   <span class="item__title"><span>${it.description}</span></span>
-                  <span class="item__meta">Pagó ${ev.people[it.paidBy]} · ${it.among.length === all ? "entre todos" : `entre ${it.among.map(i => ev.people[i]).join(", ")}`}</span>
+                  <span class="item__meta">Pagó ${it.payers.map(p => name(p.m)).join(" y ")} · ${among.length === ev.members.length ? "entre todos" : `entre ${among.map(name).join(", ")}`}${converted ? ` · 1 ${it.currency} = ${Money.format(it.rate, ev.currency)}` : ""}</span>
                 </span>
-                <span class="item__end"><span class="item__amount">${f(it.amount)}</span><span class="small muted">${f(it.amount / it.among.length)} c/u</span></span>
-              </button></li>`,
-                )}</ul>`
+                <span class="item__end"><span class="item__amount">${Money.format(it.amount, it.currency)}</span><span class="small muted">${Money.format(each, it.currency)} c/u</span></span>
+              </button></li>`;
+                })}</ul>`
               : UI.empty({
                   iconName: "receipt",
                   title: "Todavía no hay gastos",
@@ -87,7 +110,7 @@ export const CompartidosViews = {
           }
         </section>
         <section class="card">
-          <header class="card__head"><h2 class="card__title">Para quedar a mano</h2>${ev.settled && html`<span class="badge badge--muted">Saldado</span>`}</header>
+          <header class="card__head"><h2 class="card__title">Para quedar a mano</h2>${settled && html`<span class="badge badge--muted">Saldado</span>`}</header>
           ${
             ev.items.length === 0
               ? html`<p class="small muted">Cuando cargues gastos, acá aparece quién le paga a quién.</p>`
@@ -95,28 +118,63 @@ export const CompartidosViews = {
                 ? html`<ul class="list">${transfers.map(
                     t => html`<li class="item">
                   <span class="avatar" aria-hidden="true">${icon("swap")}</span>
-                  <span class="item__body"><span class="item__title"><span>${ev.people[t.from]} → ${ev.people[t.to]}</span></span>
-                    <span class="item__meta">${t.from === 0 ? "Le pagás vos" : t.to === 0 ? "Te paga a vos" : "Entre ellos"}</span></span>
-                  <span class="item__end"><span class="item__amount">${f(t.amount)}</span></span>
+                  <span class="item__body"><span class="item__title"><span>${name(t.from)} → ${name(t.to)}</span></span>
+                    <span class="item__meta">${t.from === me ? "Le pagás vos" : t.to === me ? "Te paga a vos" : "Entre ellos"}</span></span>
+                  <span class="item__end"><span class="item__amount">${Money.format(t.amount, t.currency)}</span></span>
                 </li>`,
                   )}</ul>`
                 : html`<p>Están todos a mano.</p>`
           }
-          <ul class="mini-list" aria-label="Cuánto puso cada uno">${balances.map(
-            (r, i) => html`<li>
-            <span>${r.name}${i === 0 && " (vos)"}<small>Puso ${f(r.paid)} · le toca ${f(r.share)}</small></span>
-            <span class="delta ${r.balance > 0.5 ? "delta--good" : r.balance < -0.5 ? "delta--bad" : ""}">${Math.abs(r.balance) < 0.5 ? "a mano" : `${r.balance > 0 ? "+" : "−"}${f(Math.abs(r.balance))}`}</span></li>`,
-          )}</ul>
+          <ul class="mini-list mini-list--balances" aria-label="Saldo de cada uno">${rows.map(r => {
+            const b = byCurrency(r);
+            const neg = Object.values(b).some(x => x < 0);
+            const pos = Object.values(b).some(x => x > 0);
+            return html`<li>
+            <span>${r.name}${r.id === me && " (vos)"}</span>
+            <span class="delta ${pos && !neg ? "delta--good" : neg && !pos ? "delta--bad" : ""}">${Object.keys(b).length ? Shared.describe(b, { you: r.id === me }) : "a mano"}</span>
+            <small>${
+              Object.entries(r.by)
+                .filter(([, c]) => c.paid || c.share)
+                .map(([cur, c]) => `Puso ${Money.format(c.paid, cur)} y le toca ${Money.format(c.share, cur)}`)
+                .join(" · ") || "Sin gastos"
+            }</small></li>`;
+          })}</ul>
           <div class="btn-row section">
             <button type="button" class="btn btn--primary" data-action="share-shared" data-id="${ev.id}"${attrs({ disabled: !ev.items.length })}>Mandar al grupo</button>
             ${
               myExpense
                 ? html`<button type="button" class="btn" data-action="edit-expense" data-id="${myExpense.id}">Ver mi gasto</button>`
-                : html`<button type="button" class="btn" data-action="shared-mine" data-id="${ev.id}"${attrs({ disabled: mine.share < 0.5 })}>Anotar mi parte (${f(mine.share)})</button>`
+                : html`<button type="button" class="btn" data-action="shared-mine" data-id="${ev.id}"${attrs({ disabled: myShare < 0.5 })}>Anotar mi parte (${Money.format(myShare, ev.currency)})</button>`
             }
-            <button type="button" class="btn btn--ghost" data-action="toggle-shared-settled" data-id="${ev.id}">${ev.settled ? "Reabrir" : "Marcar saldado"}</button>
+            ${multi && html`<button type="button" class="btn" data-action="shared-convert" data-id="${ev.id}"${attrs({ disabled: settled })}>Pasar todo a una moneda</button>`}
+            ${transfers.length > 0 && html`<button type="button" class="btn btn--ghost" data-action="settle-shared" data-id="${ev.id}">Marcar saldado</button>`}
           </div>
         </section>
-      </div>`;
+      </div>
+      ${
+        ev.payments.length > 0 &&
+        html`<section class="card section">
+        <header class="card__head"><h2 class="card__title">Pagos registrados</h2></header>
+        <ul class="list">${[...ev.payments]
+          .sort((a, b) => b.date.localeCompare(a.date))
+          .map(
+            p => html`<li class="item">
+          <span class="avatar" aria-hidden="true">${icon(p.kind === "convert" ? "repeat" : "swap")}</span>
+          <span class="item__body">
+            <span class="item__title"><span>${p.kind === "convert" ? `Todo pasado a ${p.target}` : `${name(p.from)} → ${name(p.to)}`}</span></span>
+            <span class="item__meta">${Dates.formatShort(p.date)}${
+              p.kind === "convert"
+                ? ` · ${Object.entries(p.rates)
+                    .map(([c, r]) => `1 ${c} = ${Money.format(r, p.target)}`)
+                    .join(", ")}`
+                : p.note && ` · ${p.note}`
+            }</span>
+          </span>
+          ${p.kind !== "convert" && html`<span class="item__end"><span class="item__amount">${Money.format(p.amount, p.currency)}</span></span>`}
+          <button type="button" class="btn btn--compact btn--ghost" data-action="remove-shared-payment" data-id="${p.id}" data-event="${ev.id}" aria-label="Sacar este pago">Sacar</button>
+        </li>`,
+          )}</ul>
+      </section>`
+      }`;
   },
 };
