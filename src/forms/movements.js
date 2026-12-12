@@ -3,6 +3,7 @@ import { INCOME_SOURCES } from "../config.js";
 import { Finance } from "../core/finance.js";
 import { Inflation } from "../core/inflation.js";
 import { Money } from "../core/money.js";
+import { PaymentMethods } from "../core/payment-methods.js";
 import { Schema } from "../core/schema.js";
 import { Store } from "../core/store.js";
 import { Forms } from "./index.js";
@@ -119,6 +120,7 @@ export const MovementsForms = {
         const count = Number(data.cuotas) || 1;
         if (!existing && count > 1) {
           Store.commit(state => {
+            PaymentMethods.remember(state, values.paymentMethod);
             state.installments.push(
               Schema.installment(
                 {
@@ -145,6 +147,7 @@ export const MovementsForms = {
           return;
         }
         Store.commit(state => {
+          PaymentMethods.remember(state, values.paymentMethod);
           if (existing) {
             const target = state.expenses.find(x => x.id === id);
             Object.assign(target, values, {

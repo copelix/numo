@@ -1,4 +1,5 @@
 import { DEFAULT_CATEGORIES, INCOME_SOURCES } from "../config.js";
+import { PaymentMethods } from "./payment-methods.js";
 import { Schema } from "./schema.js";
 import { serialToDate } from "../lib/xlsx.js";
 import { Dates } from "../lib/dates.js";
@@ -290,7 +291,10 @@ export function applyMovements(state, result, fallbackCategory) {
     const categoryId = categoryFor(state, e.category, fallbackCategory);
     const ctx = { ids: new Set(state.categories.map(c => c.id)), fallback: fallbackCategory };
     const expense = Schema.expense({ ...e, categoryId, recurring: false }, ctx);
-    if (expense) state.expenses.push(expense);
+    if (expense) {
+      state.expenses.push(expense);
+      PaymentMethods.remember(state, expense.paymentMethod);
+    }
   }
   for (const i of result.incomes) {
     const source = INCOME_SOURCES.find(x => normalize(x.name) === normalize(i.source) || x.id === normalize(i.source));

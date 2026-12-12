@@ -2,6 +2,7 @@ import { App } from "../app/app.js";
 import { INCOME_SOURCES } from "../config.js";
 import { collect, fileName, workbookSheets } from "./export.js";
 import { Finance } from "./finance.js";
+import { PaymentMethods } from "./payment-methods.js";
 import { categoryFor } from "./sheet-import.js";
 import { nextOnOrAfter, Schema } from "./schema.js";
 import { Store } from "./store.js";
@@ -238,6 +239,7 @@ export const Transfer = {
           currency: get(row, "moneda").toUpperCase() || state.settings.baseCurrency,
           paymentMethod: get(row, "metodo_pago"),
         };
+        PaymentMethods.remember(state, common.paymentMethod);
         const catId = categoryId(get(row, "categoria"));
         ctx.ids = new Set(state.categories.map(c => c.id));
         const item =

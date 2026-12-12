@@ -398,10 +398,11 @@ test("suscripciones y cuotas: el tilde de tarjeta sigue al método de pago, y se
   await expect(other).toBeHidden();
   await method.selectOption({ label: "Otro…" });
   await expect(other).toBeVisible();
-  await other.fill("Tarjeta Naranja");
-  await expect(tax).toBeChecked();
-  await other.fill("Ualá");
+  // Con "Otro" el tilde no se adivina por el texto: arranca sin marcar aunque diga "tarjeta"
   await expect(tax).not.toBeChecked();
+  await other.fill("Tarjeta Visa");
+  await expect(tax).not.toBeChecked();
+  await other.fill("Ualá");
   await modal.locator('button[type="submit"]').click();
   await expect(modal).not.toBeVisible();
   const sub = await app(page, n => n.Store.state.subscriptions.find(s => s.name === "Hosting"));
@@ -412,6 +413,17 @@ test("suscripciones y cuotas: el tilde de tarjeta sigue al método de pago, y se
   await app(page, n => n.Forms.subscription());
   await modal.getByText("Más opciones").click();
   await expect(method.locator("option", { hasText: "Ualá" })).toHaveCount(1);
+  await modal.getByRole("button", { name: "Cancelar" }).click();
+
+  // Se puede quitar desde Ajustes: sale de la lista y la suscripción que lo usa queda igual
+  await app(page, n => n.Router.go("ajustes"));
+  await page.getByRole("button", { name: "Quitar Ualá de la lista" }).click();
+  await expect(page.getByRole("button", { name: "Quitar Ualá de la lista" })).toHaveCount(0);
+  expect(await app(page, n => n.Store.state.settings.paymentMethods)).toEqual([]);
+  expect(await app(page, n => n.Store.state.subscriptions.find(s => s.name === "Hosting").paymentMethod)).toBe("Ualá");
+  await app(page, n => n.Forms.subscription());
+  await modal.getByText("Más opciones").click();
+  await expect(method.locator("option", { hasText: "Ualá" })).toHaveCount(0);
   await modal.getByRole("button", { name: "Cancelar" }).click();
 
   // Cuota nueva: viene con tarjeta de crédito, así que arranca marcado

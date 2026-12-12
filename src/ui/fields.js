@@ -1,5 +1,6 @@
-import { CURRENCIES, PAYMENT_METHODS } from "../config.js";
+import { CURRENCIES } from "../config.js";
 import { Money } from "../core/money.js";
+import { PaymentMethods } from "../core/payment-methods.js";
 import { Store } from "../core/store.js";
 import { attrs, html } from "../lib/html.js";
 import { $, numberText } from "../lib/utils.js";
@@ -58,10 +59,8 @@ export const Field = {
    * que abre un campo para escribir uno propio. Leerlo con Field.readPaymentMethod(data).
    */
   paymentMethod({ value = "", full } = {}) {
-    const used = [...Store.state.subscriptions, ...Store.state.expenses, ...Store.state.installments]
-      .map(x => x.paymentMethod)
-      .filter(Boolean);
-    const all = [...new Set([...PAYMENT_METHODS, ...used, ...(value ? [value] : [])])];
+    // Los de Numo, los propios y, si se está editando algo con un método que se quitó de la lista, ese también
+    const all = [...new Set([...PaymentMethods.list(Store.state), ...(value ? [value] : [])])];
     return html`${this.select({
       label: "Método de pago",
       name: "paymentMethod",
@@ -84,8 +83,8 @@ export const Field = {
     if (!listed) $('input[name="paymentMethodOther"]', form).value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   },
-  /** ¿Es con tarjeta (crédito o débito)? Con las dos se cobra la percepción en moneda extranjera. */
-  isCard: method => /tarjeta|cr[eé]dito|d[eé]bito/i.test(method ?? ""),
+  /** ¿Es una tarjeta de la lista (crédito o débito)? Con las dos se cobra la percepción en moneda extranjera. */
+  isCard: method => PaymentMethods.isCard(method),
   /**
    * El tilde de tarjeta: se ve solo si la moneda no es pesos y se marca solo al elegir crédito o débito.
    * También muestra el campo "¿Cuál?" cuando el método es "Otro".
@@ -104,13 +103,8 @@ export const Field = {
       method.addEventListener("change", () => {
         showOther();
         if (method.value === OTHER_PAYMENT) other.focus();
-        if (field)
-          $("input", field).checked = this.isCard(
-            this.readPaymentMethod({ paymentMethod: method.value, paymentMethodOther: other.value }),
-          );
-      });
-      other.addEventListener("input", () => {
-        if (field) $("input", field).checked = this.isCard(other.value);
+        // Con "Otro" no se adivina por el texto: el tilde arranca sin marcar y lo decide la persona
+        if (field) $("input", field).checked = this.isCard(method.value);
       });
       showOther();
     }

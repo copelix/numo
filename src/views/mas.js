@@ -1,4 +1,4 @@
-import { CURRENCIES, DOLAR_SOURCES, ROUTES } from "../config.js";
+import { CURRENCIES, DOLAR_SOURCES, PAYMENT_METHODS, ROUTES } from "../config.js";
 import { Finance } from "../core/finance.js";
 import { Inflation } from "../core/inflation.js";
 import { Money } from "../core/money.js";
@@ -125,6 +125,18 @@ export const MasViews = {
           ${Field.select({ label: "Tema", name: "theme", value: s.theme, options: Theme.OPTIONS, id: "set-theme", "data-setting": "theme", full: true })}
           ${Field.checkbox({ label: "Registrar automáticamente los cobros de suscripciones como gastos", name: "autoLogSubscriptions", checked: s.autoLogSubscriptions, id: "set-autolog", "data-setting": "autoLogSubscriptions" })}
         </div>
+      </section>
+      <section class="card narrow section" id="metodos-de-pago">
+        <header class="card__head"><h2 class="card__title">Métodos de pago propios</h2></header>
+        ${
+          s.paymentMethods.length
+            ? html`<ul class="list">${s.paymentMethods.map(
+                m => html`<li class="item"><span class="item__body"><span class="item__title"><span>${m}</span></span></span>
+                <button type="button" class="btn btn--compact" data-action="remove-payment-method" data-id="${m}" aria-label="Quitar ${m} de la lista">Quitar</button></li>`,
+              )}</ul>`
+            : html`<p class="small muted">Todavía no tenés. Los que escribas en “Otro…” al cargar un gasto aparecen acá.</p>`
+        }
+        <p class="small muted" style="margin-top:12px">Quitar uno lo saca de la lista al cargar; los gastos que ya lo usan quedan igual. Los de Numo (${PAYMENT_METHODS.join(", ")}) no se quitan.</p>
       </section>`;
   },
 

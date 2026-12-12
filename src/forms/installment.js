@@ -1,4 +1,5 @@
 import { Finance } from "../core/finance.js";
+import { PaymentMethods } from "../core/payment-methods.js";
 import { Money } from "../core/money.js";
 import { Schema } from "../core/schema.js";
 import { Store } from "../core/store.js";
@@ -89,6 +90,7 @@ export const InstallmentForms = {
           cardTax: data.cardTax === "on" && data.currency !== "ARS",
         };
         Store.commit(state => {
+          PaymentMethods.remember(state, values.paymentMethod);
           if (existing) {
             const target = state.installments.find(x => x.id === id);
             Object.assign(target, values);

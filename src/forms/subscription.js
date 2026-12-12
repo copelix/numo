@@ -1,6 +1,7 @@
 import { FREQUENCIES, STATUSES, USAGE } from "../config.js";
 import { Finance } from "../core/finance.js";
 import { Money } from "../core/money.js";
+import { PaymentMethods } from "../core/payment-methods.js";
 import { nextOnOrAfter } from "../core/schema.js";
 import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
@@ -88,6 +89,7 @@ export const SubscriptionForms = {
           cardTax: data.cardTax === "on" && data.currency !== "ARS",
         };
         Store.commit(state => {
+          PaymentMethods.remember(state, values.paymentMethod);
           if (existing) {
             const target = state.subscriptions.find(x => x.id === id);
             if (target.amount !== amount || target.currency !== data.currency)
