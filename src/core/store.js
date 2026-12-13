@@ -1,16 +1,19 @@
-import { App } from "../app/app.js";
 import { CONFIG } from "../config.js";
 import { Schema } from "./schema.js";
 import { Storage } from "../lib/storage.js";
 import { deepClone } from "../lib/utils.js";
 import { Sync } from "../sync/sync.js";
-import { Toast } from "../ui/toast.js";
 
 /* =========================================================================
    5. ESTADO Y PERSISTENCIA
    ========================================================================= */
 export const Store = {
   state: null,
+  /**
+   * Lo que hace la interfaz cuando cambian los datos: redibujar y mostrar avisos.
+   * La conecta app/app.js; sin interfaz (por ejemplo, en las pruebas) no hace nada.
+   */
+  ui: { render() {}, notify() {} },
 
   /** Copia guardada en este navegador: se muestra al instante mientras conecta con la cuenta. */
   readCache() {
@@ -25,7 +28,7 @@ export const Store = {
     const ok = Storage.write(CONFIG.cacheKey, { uid: Sync.uid, state: this.state });
     if (!ok && !Storage.warned && Sync.mode === "local") {
       Storage.warned = true;
-      Toast.show("No se pudo guardar en este navegador (¿memoria llena?). Exportá tus datos para no perderlos.", {
+      this.ui.notify("No se pudo guardar en este navegador (¿memoria llena?). Exportá tus datos para no perderlos.", {
         duration: 8000,
       });
     }
@@ -37,7 +40,7 @@ export const Store = {
     this.state.meta.updatedAt = Date.now();
     this.persist();
     Sync.schedulePush();
-    if (render) App.render();
+    if (render) this.ui.render();
   },
 
   commit(mutator, options) {
@@ -49,7 +52,7 @@ export const Store = {
   commitWithUndo(message, mutator) {
     const snapshot = deepClone(this.state);
     this.commit(mutator);
-    Toast.show(message, { actionLabel: "Deshacer", onAction: () => this.replace(snapshot, { touch: true }) });
+    this.ui.notify(message, { actionLabel: "Deshacer", onAction: () => this.replace(snapshot, { touch: true }) });
   },
 
   replace(next, { touch = false } = {}) {
@@ -57,7 +60,7 @@ export const Store = {
     if (touch) this.save();
     else {
       this.persist();
-      App.render();
+      this.ui.render();
     }
   },
 

@@ -3,9 +3,8 @@ import { PaymentMethods } from "../../src/core/payment-methods.js";
 import { Schema } from "../../src/core/schema.js";
 import { applyMovements } from "../../src/core/sheet-import.js";
 import { Store } from "../../src/core/store.js";
-import { Transfer } from "../../src/core/transfer.js";
+import { FileData } from "../../src/core/transfer.js";
 import { Sync } from "../../src/sync/sync.js";
-import { Toast } from "../../src/ui/toast.js";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -71,10 +70,10 @@ describe("métodos de pago propios", () => {
   it("el CSV de Numo también suma los métodos nuevos", () => {
     Store.state = Schema.normalize({ version: 2 });
     vi.spyOn(Store, "save").mockImplementation(() => {});
-    vi.spyOn(Toast, "show").mockImplementation(() => {});
-    Transfer.importCSV(
+    const result = FileData.importCSV(
       "tipo;nombre;monto;moneda;fecha;categoria;metodo_pago\ngasto;Café;1500;ARS;2026-11-02;Comida;Modo",
     );
+    expect(result).toEqual({ added: 1, skipped: 0 });
     expect(Store.state.settings.paymentMethods).toEqual(["Modo"]);
   });
 

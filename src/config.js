@@ -8,6 +8,12 @@ export const CONFIG = Object.freeze({
   legacyStorageKeys: ["cuentas-claras:data", "cuentas-claras-v1"],
   soonDays: 7,
 });
+/* Temas: el del sistema, claro u oscuro (valor guardado, nombre en Ajustes). */
+export const THEMES = [
+  ["system", "Predeterminado del sistema"],
+  ["light", "Claro"],
+  ["dark", "Oscuro"],
+];
 export const CURRENCIES = ["ARS", "USD", "EUR", "BRL", "UYU", "CLP", "MXN", "GBP"];
 /* Valores de referencia editables en Ajustes: unidades de cada moneda por 1 USD. */
 export const DEFAULT_RATES = { USD: 1, ARS: 1450, EUR: 0.86, BRL: 5.4, UYU: 40, CLP: 950, MXN: 18.5, GBP: 0.75 };

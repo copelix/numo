@@ -7,7 +7,7 @@ import { PaymentMethods } from "../core/payment-methods.js";
 import { IpcSync } from "../core/inflation.js";
 import { Shared } from "../core/shared.js";
 import { Store } from "../core/store.js";
-import { Transfer } from "../core/transfer.js";
+import { Transfer } from "./transfer.js";
 import { Forms } from "../forms/index.js";
 import { Dates } from "../lib/dates.js";
 import { Storage } from "../lib/storage.js";
@@ -18,6 +18,7 @@ import { Move } from "../sync/move.js";
 import { Sync } from "../sync/sync.js";
 import { Calendar } from "../ui/calendar.js";
 import { Modal } from "../ui/modal.js";
+import { SharedUI } from "../ui/shared-ui.js";
 import { Toast } from "../ui/toast.js";
 import { Views } from "../views/index.js";
 
@@ -149,7 +150,10 @@ export const Actions = {
   "edit-shared": id => Forms.shared(id),
   "add-shared-item": id => Forms.sharedItem(id),
   "edit-shared-item": (id, el) => Forms.sharedItem(el.dataset.event, id),
-  "share-shared": id => Shared.share(id),
+  "share-shared": id => {
+    const ev = Shared.find(id);
+    if (ev) SharedUI.share(Shared.summary(ev));
+  },
   "shared-mine": id => Forms.sharedMine(id),
   "settle-shared": id => Forms.settleShared(id),
   "share-group": id => Forms.shareGroup(id),

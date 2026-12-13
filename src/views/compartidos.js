@@ -9,6 +9,7 @@ import { attrs, html } from "../lib/html.js";
 import { capitalize } from "../lib/utils.js";
 import { UI } from "../ui/components.js";
 import { icon } from "../ui/icons.js";
+import { SharedUI } from "../ui/shared-ui.js";
 import { subHead, Views } from "./index.js";
 
 export const CompartidosViews = {
@@ -177,7 +178,7 @@ export const CompartidosViews = {
                     <span class="item__meta">${t.from === me ? "Le pagás vos" : t.to === me ? "Te paga a vos" : "Entre ellos"}</span></span>
                   <span class="item__end"><span class="item__amount">${Money.format(t.amount, t.currency)}</span></span>
                   <div class="transfer__actions">
-                    ${t.from === me && Shared.payDetailsHTML(to)}
+                    ${t.from === me && SharedUI.payDetails(to)}
                     <button type="button" class="btn btn--compact" data-action="shared-pay" data-id="${ev.id}" data-from="${t.from}" data-to="${t.to}" data-amount="${t.amount}" data-currency="${t.currency}">Registrar pago</button>
                   </div>
                 </li>`;

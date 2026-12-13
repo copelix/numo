@@ -8,13 +8,13 @@ import {
   FREQUENCIES,
   INCOME_SOURCES,
   STATUSES,
+  THEMES,
   USAGE,
 } from "../config.js";
 import { PaymentMethods } from "./payment-methods.js";
 import { transfers } from "./split.js";
 import { Dates } from "../lib/dates.js";
 import { asArray, clamp, deepClone, isHexColor, toNumber, uid } from "../lib/utils.js";
-import { Theme } from "../ui/theme.js";
 
 /** Tipos de dólar para convertir pesos en un grupo (ArgentinaDatos). El MEP ("bolsa") es el predeterminado. */
 const FX_DOLAR_TYPES = ["bolsa", "blue", "oficial", "tarjeta"];
@@ -71,7 +71,7 @@ export const Schema = {
     settings.monthlyBudget = Math.max(0, toNumber(settings.monthlyBudget));
     settings.remindDays = [1, 3, 7].includes(Number(settings.remindDays)) ? Number(settings.remindDays) : 3;
     settings.autoLogSubscriptions = settings.autoLogSubscriptions !== false;
-    settings.theme = Theme.OPTIONS.some(([v]) => v === settings.theme) ? settings.theme : "system";
+    settings.theme = THEMES.some(([v]) => v === settings.theme) ? settings.theme : "system";
     settings.cardTax =
       src.settings?.cardTax === undefined ? DEFAULT_CARD_TAX : clamp(toNumber(settings.cardTax), 0, 200);
     const ipc = {};
