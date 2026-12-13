@@ -139,7 +139,6 @@ export const CompartidosViews = {
               ? html`<ul class="list">${ev.items.map(it => {
                   const among = it.split.among;
                   const mine = shares(it)[me] ?? 0;
-                  const converted = it.currency !== ev.currency && it.rate > 0;
                   const how =
                     it.split.mode === "equal"
                       ? among.length === ev.members.length
@@ -152,7 +151,7 @@ export const CompartidosViews = {
                   return html`<li><button type="button" class="item item--button" data-action="edit-shared-item" data-id="${it.id}" data-event="${ev.id}">
                 <span class="item__body">
                   <span class="item__title"><span>${it.description}</span></span>
-                  <span class="item__meta">Pagó ${it.payers.map(p => name(p.m)).join(" y ")} · ${how}${extras && ` · ${extras}`}${converted ? ` · 1 ${it.currency} = ${Money.format(it.rate, ev.currency)}` : ""}</span>
+                  <span class="item__meta">Pagó ${it.payers.map(p => name(p.m)).join(" y ")} · ${how}${extras && ` · ${extras}`}</span>
                 </span>
                 <span class="item__end"><span class="item__amount">${Money.format(itemTotal(it), it.currency)}</span>${mine > 0 && html`<span class="small muted">te toca ${Money.format(mine, it.currency)}</span>`}</span>
               </button></li>`;

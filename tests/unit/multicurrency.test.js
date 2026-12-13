@@ -145,6 +145,16 @@ describe("saldos por moneda", () => {
     expect(ev.items[0]).toMatchObject({ amount: 80, currency: "USD", rate: 1600 });
   });
 
+  it("un gasto nuevo en otra moneda queda sin convertir; tu parte se pasa recién al anotarla", () => {
+    Store.state.settings.rates.ARS = 1500;
+    const ev = group();
+    ev.items[0].rate = 0; // así se guarda ahora un gasto en otra moneda
+    expect(Shared.myShareByCurrency(ev)).toEqual({ USD: 40, ARS: 12000 });
+    expect(Shared.myShareInGroupCurrency(ev)).toBe(40 * 1500 + 12000);
+    // Los saldos no dependen de ninguna cotización
+    expect(Shared.describe(Shared.myBalances(ev))).toMatch(/^Te deben US\$\s?40 y debés \$\s?12\.000$/);
+  });
+
   it("un grupo nuevo usa el dólar MEP salvo que se elija otro", () => {
     expect(group().dolar).toBe("bolsa");
     expect(Schema.sharedEvent({ ...group(), dolar: "blue" }).dolar).toBe("blue");

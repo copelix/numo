@@ -1998,9 +1998,6 @@ input[list]::-webkit-calendar-picker-indicator {
 .mini-list--balances small {
   grid-column: 1 / -1;
 }
-.shared-rate {
-  margin: 0;
-}
 
 /* Gastos compartidos: personas, división y pagos */
 .person--button {
@@ -2031,6 +2028,9 @@ input[list]::-webkit-calendar-picker-indicator {
 }
 .split-box > .btn {
   justify-self: start;
+}
+.split-rows[hidden] {
+  display: none;
 }
 .split-rows {
   display: grid;
