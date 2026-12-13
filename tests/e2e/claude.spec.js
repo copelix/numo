@@ -106,6 +106,24 @@ test("gastos compartidos: divide, calcula quién le paga a quién y arma el resu
   await expect(page.locator("#share-text")).toHaveValue(/Sofía le pasa \$\s?30\.000 a Mateo/);
 });
 
+test("la barra de abajo lleva a Gastos compartidos, e Informes está en Más", async ({ context }) => {
+  const { page } = await open(context, new Map());
+  const tabbar = page.locator(".nav--tabbar");
+  await expect(tabbar.getByRole("link")).toHaveText(["Inicio", "Movimientos", "Suscrip.", "Compartidos", "Más"]);
+  await tabbar.getByRole("link", { name: "Compartidos" }).click();
+  await expect(page.locator(".page-title")).toHaveText("Gastos compartidos");
+  await expect(tabbar.getByRole("link", { name: "Compartidos" })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".back-link")).toHaveCount(0);
+  await tabbar.getByRole("link", { name: "Más" }).click();
+  await page.getByRole("link", { name: /Informes/ }).click();
+  await expect(page.locator(".page-title")).toHaveText("Informes");
+  await expect(page.locator(".back-link")).toHaveText("Más");
+  await expect(tabbar.getByRole("link", { name: "Más" })).toHaveAttribute("aria-current", "page");
+  // La barra entra en un celular chico sin cortarse
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await tabbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test("cambia al tema claro desde Ajustes y lo recuerda", async ({ context }) => {
   const { page } = await open(context, new Map());
   await app(page, n => n.Router.go("ajustes"));

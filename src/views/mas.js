@@ -2,7 +2,6 @@ import { CURRENCIES, DOLAR_SOURCES, PAYMENT_METHODS, ROUTES } from "../config.js
 import { Finance } from "../core/finance.js";
 import { Inflation } from "../core/inflation.js";
 import { Money } from "../core/money.js";
-import { Shared } from "../core/shared.js";
 import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
 import { html } from "../lib/html.js";
@@ -39,15 +38,6 @@ export const MasViews = {
     const cuotasText = activeCuotas.length
       ? `${activeCuotas.length} ${activeCuotas.length === 1 ? "compra" : "compras"} en curso · ${Money.format(Finance.installmentsInMonth(Dates.monthKey(0)))} este mes`
       : "Compras en cuotas que se registran solas cada mes";
-    const openShared = st.shared.filter(x => !Shared.isSettled(x));
-    // Aproximado en tu moneda: suma tus saldos de cada moneda con las cotizaciones de Ajustes
-    const owed = openShared.reduce(
-      (t, x) => t + Object.entries(Shared.myBalances(x)).reduce((s, [cur, b]) => s + Money.convert(b, cur), 0),
-      0,
-    );
-    const sharedText = openShared.length
-      ? `${openShared.length} ${openShared.length === 1 ? "cuenta abierta" : "cuentas abiertas"}${Math.abs(owed) >= 1 ? ` · ${owed > 0 ? "te deben" : "debés"} ${Money.format(Math.abs(owed))}` : " · a mano"}`
-      : "Asados, viajes y salidas: quién le debe a quién";
     const lastIpc = Inflation.lastKnown();
     const inflationText = `${Inflation.pct(Inflation.rate(lastIpc))} en ${Dates.monthName(lastIpc)} · tus gastos en pesos de hoy`;
     const entry = (id, description, badge) => {
@@ -77,7 +67,7 @@ export const MasViews = {
           `${st.goals.length} ${st.goals.length === 1 ? "meta de ahorro" : "metas de ahorro"} · topes por categoría`,
         ),
         entry("cuotas", cuotasText),
-        entry("compartidos", sharedText),
+        entry("informes", "Gastos e ingresos por mes y por categoría · comparados con la inflación"),
         entry("inflacion", inflationText, Inflation.missing().length ? "Falta un dato" : ""),
       ])}
       ${group("Configuración", [

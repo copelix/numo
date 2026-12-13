@@ -31,7 +31,7 @@ export const CompartidosViews = {
         .map(([c, t]) => Money.format(t, c))
         .join(" + ") || Money.format(0, ev.currency);
     return html`
-      ${subHead({
+      ${UI.pageHead({
         title: "Gastos compartidos",
         subtitle: "Anotá quién pagó qué y Numo calcula quién le paga a quién",
         actions: html`<button type="button" class="btn btn--primary" data-action="new-shared">${icon("plus", 18)}Nuevo</button>`,
