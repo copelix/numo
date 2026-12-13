@@ -770,6 +770,18 @@ form[aria-busy="true"] {
 .form-error:empty {
   display: none;
 }
+/* Verificación anti-robots (Cloudflare Turnstile): reserva su alto para que el formulario no salte. */
+.captcha {
+  min-height: 65px;
+}
+.captcha[hidden] {
+  display: none;
+}
+.captcha--error {
+  min-height: 0;
+  color: var(--over);
+  font-size: 14px;
+}
 .auth-switch {
   color: var(--text-2);
   font-size: 14px;

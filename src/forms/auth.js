@@ -1,6 +1,7 @@
 import { Forms } from "./index.js";
 import { html } from "../lib/html.js";
 import { $ } from "../lib/utils.js";
+import { Captcha } from "../sync/captcha.js";
 import { Cloud } from "../sync/cloud.js";
 import { Sync } from "../sync/sync.js";
 import { Field } from "../ui/fields.js";
@@ -9,6 +10,8 @@ import { Toast } from "../ui/toast.js";
 
 /** Lo que trajo el link del mail para cambiar la contraseña (se lee antes de que arranque la app). */
 let recovery = null;
+/** La verificación anti-robots de la ventana abierta (una por ventana). */
+let captcha = Captcha.mount(null);
 
 export const AuthForms = {
   /** Crear cuenta o entrar (solo en la web con cuentas de Numo). */
@@ -34,12 +37,14 @@ export const AuthForms = {
           full: true,
           hint: signup ? "Al menos 8 caracteres. Si te la olvidás, la cambiás con un mail." : "",
         })}
+        <div class="captcha field--full" data-captcha hidden></div>
         <p class="form-error field--full" role="alert" data-auth-error></p>
         ${signup ? "" : html`<p class="auth-switch field--full"><button type="button" class="link-btn" data-auth-forgot>¿Olvidaste tu contraseña?</button></p>`}
         <p class="auth-switch field--full">${signup ? "¿Ya tenés cuenta? " : "¿Todavía no tenés? "}<button type="button" class="link-btn" data-auth-switch>${signup ? "Ya tengo cuenta" : "Crear una"}</button></p>
       </div>`,
       focus: 'input[name="email"]',
       onReady: form => {
+        captcha = Captcha.mount($("[data-captcha]", form), signup ? "signup" : "login");
         $("[data-auth-switch]", form).addEventListener("click", () => Forms.auth(signup ? "login" : "signup"));
         $("[data-auth-forgot]", form)?.addEventListener("click", () =>
           Forms.forgotPassword($('input[name="email"]', form).value),
@@ -53,7 +58,15 @@ export const AuthForms = {
         button.textContent = signup ? "Creando…" : "Entrando…";
         error.textContent = "";
         const email = data.email.trim().toLowerCase();
-        (signup ? Cloud.signUp(email, data.password) : Cloud.signIn(email, data.password))
+        const check = captcha;
+        if (check.active) button.textContent = "Verificando…";
+        check
+          .token()
+          .then(token => {
+            button.textContent = signup ? "Creando…" : "Entrando…";
+            return signup ? Cloud.signUp(email, data.password, token) : Cloud.signIn(email, data.password, token);
+          })
+          .finally(() => check.reset())
           .then(() => {
             Modal.close("submit");
             return Sync.signedIn();
@@ -78,9 +91,13 @@ export const AuthForms = {
       submitLabel: "Mandarme el mail",
       body: html`<div class="form-grid">
         ${Field.input({ label: "Mail de tu cuenta", name: "email", type: "email", required: true, autocomplete: "email", inputmode: "email", autocapitalize: "off", spellcheck: "false", maxlength: 254, full: true, value: email })}
+        <div class="captcha field--full" data-captcha hidden></div>
         <p class="form-error field--full" role="alert" data-auth-error></p>
       </div>`,
       focus: 'input[name="email"]',
+      onReady: form => {
+        captcha = Captcha.mount($("[data-captcha]", form), "recover");
+      },
       onSubmit: (data, form) => {
         const button = $('button[type="submit"]', form.closest("dialog"));
         const error = $("[data-auth-error]", form);
@@ -88,7 +105,15 @@ export const AuthForms = {
         button.disabled = true;
         button.textContent = "Mandando…";
         error.textContent = "";
-        Cloud.recover(data.email.trim().toLowerCase())
+        const check = captcha;
+        if (check.active) button.textContent = "Verificando…";
+        check
+          .token()
+          .then(token => {
+            button.textContent = "Mandando…";
+            return Cloud.recover(data.email.trim().toLowerCase(), token);
+          })
+          .finally(() => check.reset())
           .then(() => {
             Modal.close("submit");
             Toast.show("Listo. Si hay una cuenta con ese mail, te llegó un link (mirá también en spam).", {
