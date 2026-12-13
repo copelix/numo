@@ -1,16 +1,12 @@
-import { App } from "../app/app.js";
 import { CONFIG } from "../config.js";
 import { Demo } from "../core/demo.js";
 import { Finance } from "../core/finance.js";
 import { createInitialState, Schema } from "../core/schema.js";
 import { Store } from "../core/store.js";
-import { Forms } from "../forms/index.js";
 import { Storage } from "../lib/storage.js";
 import { $$, asArray } from "../lib/utils.js";
 import { Cloud } from "./cloud.js";
 import { SharedCloud } from "./shared-cloud.js";
-import { Modal } from "../ui/modal.js";
-import { Toast } from "../ui/toast.js";
 
 /* =========================================================================
    8. GUARDADO EN TU CUENTA DE CLAUDE (capacidad "db" de la página)
@@ -22,6 +18,18 @@ import { Toast } from "../ui/toast.js";
    "core" se escribe último: su updatedAt marca que el guardado terminó.
    ========================================================================= */
 export const Sync = {
+  /**
+   * Lo que la sincronización le pide a la interfaz: redibujar, avisar, preguntar con qué datos seguir,
+   * abrir "Entrar" y seguir lo pendiente al entrar (por ejemplo, un link para sumarse a un grupo).
+   * Lo conecta main.js; sin interfaz (por ejemplo, en las pruebas) no hace nada.
+   */
+  ui: {
+    render() {},
+    notify() {},
+    choose: async () => null,
+    login() {},
+    afterSignIn() {},
+  },
   mode: "connecting", // connecting | cloud | local
   status: "idle", // idle | pending | syncing | synced | error
   message: "",
@@ -76,7 +84,7 @@ export const Sync = {
     this.attachNumo();
     this.mode = "connecting";
     this.loaded = false;
-    App.render();
+    this.ui.render();
     let remote = null;
     try {
       remote = await this.load();
@@ -85,7 +93,7 @@ export const Sync = {
     }
     let cache = { uid: null, state: Store.state };
     if (remote && Store.hasUserData()) {
-      const choice = await Modal.choose({
+      const choice = await this.ui.choose({
         title: "¿Con qué datos seguís?",
         message:
           "Tu cuenta ya tiene datos guardados, y en este dispositivo también hay. Elegí cuáles conservar: los otros se reemplazan.",
@@ -100,13 +108,13 @@ export const Sync = {
       }
     }
     await this.start(cache);
-    Toast.show(
+    this.ui.notify(
       Cloud.isAnonymous
         ? "Listo: entraste sin cuenta. Guardá un mail en Más → Tu cuenta para no perder el acceso."
         : `Listo: tus datos se guardan en tu cuenta (${Cloud.email}).`,
     );
     // Si llegó con un link para sumarse a un grupo, sigue con eso
-    Forms.resumeJoin();
+    this.ui.afterSignIn();
   },
 
   /** Cierra la sesión: los datos quedan en la cuenta y se borran de este dispositivo.
@@ -191,7 +199,7 @@ export const Sync = {
       }
       this.setStatus("error", this.describe(error));
       if (!Store.state) Store.state = this.freshState();
-      App.render();
+      this.ui.render();
       setTimeout(() => this.retryStart(cache), 8000);
       return;
     }
@@ -221,7 +229,7 @@ export const Sync = {
       Store.persist();
       this.setStatus("synced");
     }
-    App.render();
+    this.ui.render();
     this.watch();
   },
 
@@ -247,9 +255,9 @@ export const Sync = {
     if (!Finance.settle()) Store.persist();
     else Store.save({ render: false });
     this.setStatus("idle");
-    App.render();
+    this.ui.render();
     if (!Storage.available)
-      Toast.show("Estás en una vista previa: podés probar todo, pero los datos no se guardan al cerrar.", {
+      this.ui.notify("Estás en una vista previa: podés probar todo, pero los datos no se guardan al cerrar.", {
         duration: 7000,
       });
   },
@@ -331,9 +339,9 @@ export const Sync = {
     Cloud.keep(null);
     this.provider = null;
     this.fallbackToLocal();
-    Toast.show("Tu sesión se cerró. Entrá de nuevo para seguir guardando en tu cuenta.", {
+    this.ui.notify("Tu sesión se cerró. Entrá de nuevo para seguir guardando en tu cuenta.", {
       actionLabel: "Entrar",
-      onAction: () => Forms.auth("login"),
+      onAction: () => this.ui.login(),
       duration: 9000,
     });
   },
@@ -346,7 +354,7 @@ export const Sync = {
     this.unsubscribe = null;
     Store.persist();
     this.setStatus("idle");
-    App.render();
+    this.ui.render();
   },
 
   /** Escucha "core": si otro dispositivo guardó algo más nuevo, lo trae. */
@@ -415,7 +423,7 @@ export const Sync = {
       if (Finance.settle()) Store.save();
       else {
         Store.persist();
-        App.render();
+        this.ui.render();
       }
     } catch (error) {
       if (error?.code === "auth") this.sessionLost();
@@ -429,7 +437,7 @@ export const Sync = {
       Store.state = Schema.normalize(remote);
       this.markClean(Store.state);
       Store.persist();
-      App.render();
+      this.ui.render();
       this.setStatus("synced");
     } catch {
       /* se reintenta con el próximo aviso de cambios */

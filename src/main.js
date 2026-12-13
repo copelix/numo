@@ -70,11 +70,20 @@ import { Forms } from "./forms/index.js";
 import { Persist } from "./sync/backup.js";
 import { Move } from "./sync/move.js";
 import { Sync } from "./sync/sync.js";
+import { Modal } from "./ui/modal.js";
 import { Theme } from "./ui/theme.js";
 import { Toast } from "./ui/toast.js";
 
 /* El estado (core/store.js) no conoce la interfaz: acá se le dice cómo redibujar y cómo avisar. */
 Store.ui = { render: () => App.render(), notify: (message, options) => Toast.show(message, options) };
+/* Lo mismo para la sincronización (sync/sync.js). */
+Sync.ui = {
+  render: () => App.render(),
+  notify: (message, options) => Toast.show(message, options),
+  choose: options => Modal.choose(options),
+  login: () => Forms.auth("login"),
+  afterSignIn: () => Forms.resumeJoin(),
+};
 
 export async function boot() {
   // Link de mudanza desde la dirección vieja: guardar esos datos antes de leer la copia del navegador
