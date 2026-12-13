@@ -34,23 +34,27 @@ export const Money = {
   cardRate() {
     return this.rate("ARS", { card: true }) * (1 + this.cardTax() / 100);
   },
+  /** Monto con su moneda: sin decimales si es redondo, y si no siempre con dos ($ 780.794,10, nunca $ 780.794,1). */
   format(amount, currency = this.base) {
-    if (!this.formatters.has(currency)) {
+    const value = Number(amount) || 0;
+    const digits = currency === "CLP" || Math.abs(Math.round(value * 100)) % 100 === 0 ? 0 : 2;
+    const key = `${currency}:${digits}`;
+    if (!this.formatters.has(key)) {
       try {
         this.formatters.set(
-          currency,
+          key,
           new Intl.NumberFormat("es-AR", {
             style: "currency",
             currency,
-            minimumFractionDigits: 0,
-            maximumFractionDigits: currency === "CLP" ? 0 : 2,
+            minimumFractionDigits: digits,
+            maximumFractionDigits: digits,
           }),
         );
       } catch {
-        this.formatters.set(currency, { format: n => `${currency} ${n.toFixed(2)}` });
+        this.formatters.set(key, { format: n => `${currency} ${n.toFixed(digits)}` });
       }
     }
-    return this.formatters.get(currency).format(Number(amount) || 0);
+    return this.formatters.get(key).format(value);
   },
   compact(amount) {
     return new Intl.NumberFormat("es-AR", { notation: "compact", maximumFractionDigits: 1 }).format(amount || 0);

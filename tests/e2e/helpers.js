@@ -127,6 +127,12 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
     entries: new Map(), // "grupo|id" -> { group_id, id, kind, created_by, data }
     invites: [], // { token, group_id, expires_at, max_uses, uses, revoked }
     anonymous: true, // ¿está activado el ingreso sin cuenta?
+    recoveries: [], // mails de "olvidé mi contraseña"
+  };
+  /** El link que manda Supabase en el mail de recuperación (lo que va después del #). */
+  db.recoveryLink = email => {
+    const s = session(db.users.get(email).id, email);
+    return `#access_token=${s.access_token}&expires_at=${s.expires_at}&expires_in=${s.expires_in}&refresh_token=${s.refresh_token}&token_type=bearer&type=recovery`;
   };
   const session = (id, email) => {
     const access = `at_${Math.random().toString(36).slice(2)}`;
@@ -196,6 +202,10 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
       return reply(route, 200, session(id, email));
     }
     if (url.pathname === "/auth/v1/logout") return reply(route, 204);
+    if (url.pathname === "/auth/v1/recover") {
+      db.recoveries.push({ email: body.email, redirectTo: url.searchParams.get("redirect_to") });
+      return reply(route, 200, {});
+    }
 
     const token = db.tokens.get((req.headers().authorization ?? "").replace("Bearer ", ""));
     if (!token || token.exp < Date.now()) return reply(route, 401, { message: "JWT expired" });
@@ -205,6 +215,17 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
       for (const key of [...db.rows.keys()]) if (key.startsWith(`${uid}|`)) db.rows.delete(key);
       for (const [email, u] of db.users) if (u.id === uid) db.users.delete(email);
       return reply(route, 204);
+    }
+    if (url.pathname === "/auth/v1/user" && req.method() === "GET") {
+      const entry = [...db.users].find(([, u]) => u.id === uid);
+      return reply(route, 200, { id: uid, email: entry?.[0] ?? "", is_anonymous: false });
+    }
+    if (url.pathname === "/auth/v1/user" && req.method() === "PUT" && !body.email) {
+      const entry = [...db.users].find(([, u]) => u.id === uid);
+      if (entry[1].password === body.password)
+        return reply(route, 422, { error_code: "same_password", msg: "same password" });
+      entry[1].password = body.password;
+      return reply(route, 200, { id: uid, email: entry[0], is_anonymous: false });
     }
     if (url.pathname === "/auth/v1/user" && req.method() === "PUT") {
       if (db.users.has(body.email))

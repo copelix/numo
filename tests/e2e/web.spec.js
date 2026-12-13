@@ -381,3 +381,42 @@ test("quien ya había entrado sin cuenta puede guardar un mail", async ({ browse
   expect(await app(page, n => n.Cloud.isAnonymous)).toBe(false);
   await b.close();
 });
+
+test("olvidé mi contraseña: pedir el mail, volver con el link y elegir una nueva", async ({ browser }) => {
+  const supabase = fakeSupabase();
+  const b = await browser.newContext();
+  const { page, errors } = await open(b, supabase);
+  await signUp(page, "ana@ejemplo.com", "clave-vieja-1");
+  await expect.poll(() => app(page, n => n.Sync.mode)).toBe("cloud");
+  await app(page, n => n.Cloud.signOut());
+
+  // 1) Desde Entrar, pide el mail
+  await app(page, n => n.Actions["auth-login"]());
+  await page.getByRole("button", { name: "¿Olvidaste tu contraseña?" }).click();
+  await page.fill('input[name="email"]', "Ana@Ejemplo.com");
+  await page.locator('.modal button[type="submit"]').click();
+  await expect(page.locator(".toast")).toContainText("te llegó un link");
+  expect(supabase.db.recoveries).toEqual([{ email: "ana@ejemplo.com", redirectTo: `${new URL(page.url()).origin}/` }]);
+
+  // 2) Vuelve con el link del mail y elige otra
+  await page.goto("about:blank"); // el link del mail abre la página de cero
+  await page.goto(`/${supabase.db.recoveryLink("ana@ejemplo.com")}`);
+  await expect(page.getByRole("heading", { name: "Elegí tu contraseña nueva" })).toBeVisible();
+  expect(page.url()).not.toContain("access_token");
+  await page.fill('input[name="password"]', "clave-vieja-1");
+  await page.locator('.modal button[type="submit"]').click();
+  await expect(page.locator("[data-auth-error]")).toContainText("misma contraseña");
+  await page.fill('input[name="password"]', "clave-nueva-2");
+  await page.locator('.modal button[type="submit"]').click();
+  await expect(page.locator(".toast")).toContainText("contraseña nueva");
+  expect(supabase.db.users.get("ana@ejemplo.com").password).toBe("clave-nueva-2");
+  expect(await app(page, n => n.Sync.mode)).toBe("cloud");
+
+  // 3) Un link vencido avisa en vez de romper
+  await page.goto("about:blank");
+  await page.goto("/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid");
+  await expect(page.locator(".toast")).toContainText("venció");
+  // el único error es el 422 de "misma contraseña", que se probó a propósito
+  expect(errors.filter(e => !e.includes("422"))).toEqual([]);
+  await b.close();
+});
