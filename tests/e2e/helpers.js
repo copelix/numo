@@ -135,6 +135,7 @@ export function fakeSupabase({ expiresIn = 3600, captcha = false } = {}) {
   /** Como Supabase con Captcha activado: sin un token válido y sin usar, rechaza. */
   const captchaFails = body => {
     if (!db.captcha) return false;
+    if (db.captcha === "rechazar") return true; // como cuando Cloudflare no valida el token
     const token = body?.gotrue_meta_security?.captcha_token;
     if (!token || !db.captchaIssued.includes(token) || db.captchaUsed.includes(token)) return true;
     db.captchaUsed.push(token);

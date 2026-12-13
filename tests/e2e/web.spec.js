@@ -430,9 +430,9 @@ test("verificación anti-robots: crear cuenta, entrar y recuperar la contraseña
   const { page, errors } = await open(context, supabase);
   // Crear cuenta: aparece la verificación y el token llega a Supabase
   await signUp(page, "robot@no.com", "clave-segura-1");
-  await expect.poll(() => app(page, n => n.Cloud.signedIn)).toBe(true);
+  await expect.poll(() => app(page, n => `${n.Sync.provider}/${n.Sync.status}`)).toBe("numo/synced");
   expect(supabase.db.captchaUsed).toEqual(["captcha_1"]);
-  await app(page, n => n.Cloud.signOut());
+  await app(page, n => n.Sync.signOut());
   // Entrar: con una contraseña mal, falla, y el reintento usa un token nuevo
   await app(page, n => n.Actions["auth-login"]());
   await expect(page.locator("[data-captcha]")).toHaveAttribute("data-turnstile", /\|login$/);
@@ -442,18 +442,20 @@ test("verificación anti-robots: crear cuenta, entrar y recuperar la contraseña
   await expect(page.locator("[data-auth-error]")).toHaveText("El mail o la contraseña no coinciden.");
   await page.fill('input[name="password"]', "clave-segura-1");
   await page.locator('.modal button[type="submit"]').click();
-  await expect.poll(() => app(page, n => n.Cloud.signedIn)).toBe(true);
+  await expect.poll(() => app(page, n => `${n.Sync.provider}/${n.Sync.status}`)).toBe("numo/synced");
   expect(supabase.db.captchaUsed).toHaveLength(3);
   expect(new Set(supabase.db.captchaUsed).size).toBe(3);
-  await app(page, n => n.Cloud.signOut());
+  await app(page, n => n.Sync.signOut());
   // Olvidé mi contraseña: también pide la verificación
   await app(page, n => n.Forms.forgotPassword("robot@no.com"));
   await expect(page.locator("[data-captcha]")).toHaveAttribute("data-turnstile", /\|recover$/);
   await page.locator('.modal button[type="submit"]').click();
   await expect.poll(() => supabase.db.recoveries.length).toBe(1);
+  await expect(page.getByText("Si hay una cuenta con ese mail, te llegó un link", { exact: false })).toBeVisible();
+  await expect(page.locator("[data-captcha]")).toBeHidden();
   expect(supabase.db.captchaUsed).toHaveLength(4);
-  // Sin token válido, Supabase rechaza y se explica
-  supabase.db.captchaIssued.length = 0;
+  // Si Supabase rechaza el token, se explica
+  supabase.db.captcha = "rechazar";
   await app(page, n => n.Actions["auth-login"]());
   await page.fill('input[name="email"]', "robot@no.com");
   await page.fill('input[name="password"]', "clave-segura-1");
