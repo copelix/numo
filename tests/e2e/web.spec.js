@@ -284,7 +284,7 @@ test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y
   expect(link).toMatch(/#\/unirse\/[A-Za-z0-9]{20,}$/);
   await owner.locator("#modal").getByRole("button", { name: "Listo" }).click();
 
-  // Ana abre el link en su celular, entra sin cuenta y elige quién es
+  // Ana abre el link en su celular, tiene que crear una cuenta y después elige quién es
   const ana = await b.newPage();
   await watchErrors(ana);
   await supabase.attach(b);
@@ -292,14 +292,18 @@ test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y
   const modal = ana.locator("#modal");
   await expect(modal).toContainText("Te invitaron a un grupo de Numo");
   expect(await ana.evaluate(() => location.hash)).toBe("");
-  await modal.getByRole("button", { name: "Entrar sin cuenta" }).click();
+  await expect(modal.getByRole("button", { name: "Entrar sin cuenta" })).toHaveCount(0);
+  await modal.getByRole("button", { name: "Crear cuenta" }).click();
+  await ana.fill('input[name="email"]', "ana@ejemplo.com");
+  await ana.fill('input[name="password"]', "clave-segura-2");
+  await ana.locator('.modal button[type="submit"]').click();
   await expect(modal).toContainText("Sumarte a “Asado”");
   await expect(modal.getByLabel("Mateo")).toHaveCount(0); // ya tiene cuenta: no se puede elegir
   await modal.getByLabel("Ana").check();
   await modal.getByRole("button", { name: "Sumarme" }).click();
   await expect(ana.getByText("te sumaste como Ana")).toBeVisible();
   await expect(ana.getByRole("button", { name: /Carne/ })).toBeVisible();
-  expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(true);
+  expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(false);
 
   // Ana carga sus datos para que le paguen
   await ana.getByRole("button", { name: "Mis datos para pagar" }).click();
@@ -311,21 +315,6 @@ test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y
 
   // El link ya no sirve para alguien más (máximo: tantas personas como miembros, y Mateo era el dueño)
   expect(supabase.db.invites.at(-1).uses).toBe(1);
-
-  // Ana guarda un mail para no perder el acceso
-  await app(ana, n => n.Router.go("cuenta"));
-  await ana.getByRole("button", { name: "Guardar con un mail" }).click();
-  await ana.fill('input[name="email"]', "ana@ejemplo.com");
-  await ana.fill('input[name="password"]', "clave-segura-2");
-  // Si Supabase pidiera confirmar el mail, se avisa y la cuenta sigue como estaba
-  supabase.db.confirmEmail = true;
-  await ana.locator('.modal button[type="submit"]').click();
-  await expect(ana.locator("[data-auth-error]")).toContainText("confirmar el mail");
-  expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(true);
-  supabase.db.confirmEmail = false;
-  await ana.locator('.modal button[type="submit"]').click();
-  await expect(ana.locator(".toast")).toContainText("ana@ejemplo.com");
-  expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(false);
 
   // El dueño ve que Ana se sumó y la saca
   await owner.evaluate(() => dispatchEvent(new Event("focus")));
@@ -343,22 +332,52 @@ test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y
   await b.close();
 });
 
-test("un link vencido o sin ingreso anónimo explica qué pasa", async ({ browser }) => {
+test("un link pide entrar con una cuenta, y uno que no existe explica qué pasa", async ({ browser }) => {
   const supabase = fakeSupabase();
-  supabase.db.anonymous = false;
   const b = await browser.newContext();
   await supabase.attach(b);
   const page = await b.newPage();
   await watchErrors(page);
   await page.goto("/#/unirse/abcdefghijklmnopqrstuvwxyz0123456789");
-  await page.locator("#modal").getByRole("button", { name: "Entrar sin cuenta" }).click();
-  await expect(page.locator(".toast")).toContainText("necesitás una cuenta de Numo");
+  const modal = page.locator("#modal");
+  await expect(modal).toContainText("necesitás una cuenta de Numo");
+  await modal.getByRole("button", { name: "Ya tengo cuenta" }).click();
+  await expect(modal).toContainText("Entrar a tu cuenta");
+  await modal.getByRole("button", { name: "Cancelar" }).click();
   // Con la app ya abierta (solo cambia la dirección), y un link que no existe
-  supabase.db.anonymous = true;
   await page.evaluate(() => {
     location.hash = "#/unirse/zyxwvutsrqponmlkjihgfedcba9876543210";
   });
-  await page.locator("#modal").getByRole("button", { name: "Entrar sin cuenta" }).click();
-  await expect(page.locator("#modal")).toContainText("Este link no existe o lo cancelaron");
+  await modal.getByRole("button", { name: "Crear cuenta" }).click();
+  await page.fill('input[name="email"]', "nueva@ejemplo.com");
+  await page.fill('input[name="password"]', "clave-segura-3");
+  await page.locator('.modal button[type="submit"]').click();
+  await expect(modal).toContainText("Este link no existe o lo cancelaron");
+  await b.close();
+});
+
+test("quien ya había entrado sin cuenta puede guardar un mail", async ({ browser }) => {
+  const supabase = fakeSupabase();
+  const b = await browser.newContext();
+  const { page } = await open(b, supabase);
+  // Una cuenta sin mail de antes (ya no se pueden crear así)
+  await app(page, async n => {
+    n.Cloud.keep(await n.Cloud.request("/auth/v1/signup", { method: "POST", auth: false, body: {} }));
+    await n.Sync.signedIn();
+  });
+  expect(await app(page, n => n.Cloud.isAnonymous)).toBe(true);
+  await app(page, n => n.Router.go("cuenta"));
+  await page.getByRole("button", { name: "Guardar con un mail" }).click();
+  await page.fill('input[name="email"]', "ana@ejemplo.com");
+  await page.fill('input[name="password"]', "clave-segura-2");
+  // Si Supabase pidiera confirmar el mail, se avisa y la cuenta sigue como estaba
+  supabase.db.confirmEmail = true;
+  await page.locator('.modal button[type="submit"]').click();
+  await expect(page.locator("[data-auth-error]")).toContainText("confirmar el mail");
+  expect(await app(page, n => n.Cloud.isAnonymous)).toBe(true);
+  supabase.db.confirmEmail = false;
+  await page.locator('.modal button[type="submit"]').click();
+  await expect(page.locator(".toast")).toContainText("ana@ejemplo.com");
+  expect(await app(page, n => n.Cloud.isAnonymous)).toBe(false);
   await b.close();
 });

@@ -9,7 +9,7 @@ import { html } from "../lib/html.js";
 import { capitalize } from "../lib/utils.js";
 import { Charts } from "../ui/charts.js";
 import { UI } from "../ui/components.js";
-import { Views } from "./index.js";
+import { subHead, Views } from "./index.js";
 
 export const InformesViews = {
   /* ---------- Informes ---------- */
@@ -33,7 +33,7 @@ export const InformesViews = {
     const share = (value, of) => (of > 0 ? Math.round((value / of) * 100) : 0);
 
     return html`
-      ${UI.pageHead({
+      ${subHead({
         title: "Informes",
         subtitle: `${capitalize(Dates.monthName(keys[0]))} a ${Dates.monthName(keys[keys.length - 1])}`,
         actions: UI.segmented({

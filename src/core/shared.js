@@ -11,6 +11,9 @@ import { Toast } from "../ui/toast.js";
 /* =========================================================================
    6c. GASTOS COMPARTIDOS: quién puso cuánto y quién le paga a quién
    ========================================================================= */
+/** La web de Numo, para invitar a usarla desde el resumen que se manda al grupo. */
+export const APP_URL = "https://numo-finanzas.netlify.app";
+
 export const Shared = {
   find(id) {
     return Store.state.shared.find(x => x.id === id) ?? null;
@@ -114,7 +117,7 @@ export const Shared = {
     lines.push("", transfers.length ? "Para quedar a mano:" : "Estamos a mano.");
     for (const t of transfers)
       lines.push(`→ ${name(t.from)} le pasa ${Money.format(t.amount, t.currency)} a ${name(t.to)}`);
-    lines.push("", "Hecho con Numo");
+    lines.push("", `Hecho con Numo. Usala gratis: ${APP_URL}`);
     return lines.join("\n");
   },
   /** Compartir el resumen: menú del celular si se puede; si no, copiar; si no, mostrarlo para copiar a mano. */
