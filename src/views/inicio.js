@@ -44,6 +44,7 @@ export const InicioViews = {
 
     return html`
       ${UI.pageHead({ title: "Inicio", subtitle: capitalize(Dates.monthName(monthKey)) })}
+      ${Views.logoNews()}
       ${Views.saveBanner()}
       ${Views.demoBanner()}
 

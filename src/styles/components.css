@@ -743,6 +743,22 @@ form[aria-busy="true"] {
 .hint-line:empty {
   display: none;
 }
+/* Aviso del logo nuevo: el ícono de la app en chico, como se ve en el celular */
+.banner__app-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  align-self: flex-start;
+}
+.banner__app-icon rect {
+  fill: #74acdf;
+}
+.banner__app-icon path {
+  fill: #ffffff;
+}
+.banner--news {
+  align-items: flex-start;
+}
 .banner > .banner__actions {
   flex: 1 1 100%;
   justify-content: flex-end;

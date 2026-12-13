@@ -182,6 +182,10 @@ export const Actions = {
   "remove-shared-payment": (id, el) => Forms.removeSharedPayment(el.dataset.event, id),
   "auth-signup": () => Forms.auth("signup"),
   "auth-login": () => Forms.auth("login"),
+  "logo-news-ok": () => {
+    Storage.write("numo:logoNews", Date.now());
+    App.render();
+  },
   "auth-later": () => {
     Storage.write("numo:authNudge", Date.now());
     App.render();

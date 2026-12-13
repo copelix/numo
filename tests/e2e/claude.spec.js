@@ -147,6 +147,29 @@ test("el logo nuevo: arriba con el nombre dibujado, y en el saldo se llena con l
   expect(m.y + m.height).toBeLessThanOrEqual(v.y + 4);
 });
 
+test("aviso del logo nuevo: lo ve quien ya usaba Numo, una sola vez, con lo que tiene que hacer según el celular", async ({
+  context,
+}) => {
+  const { page } = await open(context, new Map());
+  // Con solo los datos de ejemplo (alguien que recién llega) no aparece
+  await expect(page.getByText("Numo estrena logo")).toHaveCount(0);
+  await addExpense(page, { description: "Café", amount: "2500" });
+  await app(page, n => n.Router.go("inicio"));
+  const news = page.locator(".banner--news");
+  await expect(news).toContainText("Numo estrena logo");
+  await news.getByRole("button", { name: "Entendido" }).click();
+  await expect(news).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".page-title")).toHaveText("Inicio");
+  await expect(page.locator(".banner--news")).toHaveCount(0);
+  // Qué se le dice a cada uno
+  const tip = (device, account) => app(page, (n, [d, a]) => n.Views.logoNewsTip(d, a), [device, account]);
+  expect(await tip({ ios: true, installed: true }, true)).toContain("volvé a agregarlo desde Safari");
+  expect(await tip({ ios: true, installed: true }, false)).toContain("creá tu cuenta");
+  expect(await tip({ android: true, installed: true }, true)).toContain("se cambia solo");
+  expect(await tip({ ios: true, installed: false }, true)).toBe("");
+});
+
 test("cambia al tema claro desde Ajustes y lo recuerda", async ({ context }) => {
   const { page } = await open(context, new Map());
   await app(page, n => n.Router.go("ajustes"));
