@@ -125,6 +125,8 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
     groups: new Map(), // id -> { id, owner, data }
     members: [], // { group_id, user_id, member_id, role, joined_at }
     entries: new Map(), // "grupo|id" -> { group_id, id, kind, created_by, data }
+    invites: [], // { token, group_id, expires_at, max_uses, uses, revoked }
+    anonymous: true, // ¿está activado el ingreso sin cuenta?
   };
   const session = (id, email) => {
     const access = `at_${Math.random().toString(36).slice(2)}`;
@@ -163,6 +165,14 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     if (!req.headers().apikey) return reply(route, 401, { message: "Falta la apikey" });
 
+    if (url.pathname === "/auth/v1/signup" && !body?.email) {
+      if (!db.anonymous)
+        return reply(route, 422, { error_code: "anonymous_provider_disabled", msg: "Anonymous sign-ins are disabled" });
+      const id = `u_${db.users.size + 1}`;
+      const key = `anon:${id}`;
+      db.users.set(key, { id, password: null, anonymous: true });
+      return reply(route, 200, { ...session(id, ""), user: { id, email: "", is_anonymous: true } });
+    }
     if (url.pathname === "/auth/v1/signup") {
       if (db.users.has(body.email))
         return reply(route, 422, { error_code: "user_already_exists", msg: "User already registered" });
@@ -195,6 +205,16 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
       for (const key of [...db.rows.keys()]) if (key.startsWith(`${uid}|`)) db.rows.delete(key);
       for (const [email, u] of db.users) if (u.id === uid) db.users.delete(email);
       return reply(route, 204);
+    }
+    if (url.pathname === "/auth/v1/user" && req.method() === "PUT") {
+      if (db.users.has(body.email))
+        return reply(route, 422, { error_code: "email_exists", msg: "already been registered" });
+      // Con "Confirm email" prendido, Supabase deja el mail pendiente y la cuenta sigue anónima
+      if (db.confirmEmail) return reply(route, 200, { id: uid, email: "", new_email: body.email, is_anonymous: true });
+      const entry = [...db.users].find(([, u]) => u.id === uid);
+      db.users.delete(entry[0]);
+      db.users.set(body.email, { id: uid, password: body.password, anonymous: false });
+      return reply(route, 200, { id: uid, email: body.email, is_anonymous: false });
     }
     const groupsRoute = handleGroups(route, req, url, body, uid);
     if (groupsRoute) return groupsRoute;
@@ -234,6 +254,91 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
       return null;
     };
     const path = url.pathname;
+    const fail = message => reply(route, 400, { code: "P0001", message });
+    const valid = token => {
+      const i = db.invites.find(x => x.token === token);
+      if (!i || i.revoked) return [null, "invite_invalid"];
+      if (Date.parse(i.expires_at) < Date.now()) return [null, "invite_expired"];
+      if (i.uses >= i.max_uses) return [null, "invite_used_up"];
+      return [i];
+    };
+    if (path === "/rest/v1/rpc/numo_create_invite") {
+      if (!isOwner(body.g)) return fail("not_owner");
+      for (const i of db.invites) if (i.group_id === body.g) i.revoked = true;
+      const token = `t${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.padEnd(64, "0");
+      const invite = {
+        token,
+        group_id: body.g,
+        expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
+        max_uses: db.groups.get(body.g).data.members.length,
+        uses: 0,
+        revoked: false,
+      };
+      db.invites.push(invite);
+      return reply(route, 200, [{ token, expires_at: invite.expires_at, max_uses: invite.max_uses }]);
+    }
+    if (path === "/rest/v1/rpc/numo_revoke_invites") {
+      if (!isOwner(body.g)) return fail("not_owner");
+      for (const i of db.invites) if (i.group_id === body.g) i.revoked = true;
+      return reply(route, 204);
+    }
+    if (path === "/rest/v1/rpc/numo_preview_invite") {
+      const [i, error] = valid(body.token);
+      if (!i) return fail(error);
+      const g = db.groups.get(i.group_id);
+      return reply(route, 200, {
+        group_id: g.id,
+        name: g.data.name,
+        already: isMember(g.id),
+        members: g.data.members.map(m => ({
+          id: m.id,
+          name: m.name,
+          taken: db.members.some(x => x.group_id === g.id && x.member_id === m.id),
+        })),
+      });
+    }
+    if (path === "/rest/v1/rpc/numo_join_group") {
+      const [i, error] = valid(body.token);
+      if (!i) return fail(error);
+      if (isMember(i.group_id)) return reply(route, 200, i.group_id);
+      const g = db.groups.get(i.group_id);
+      let slot = body.member;
+      if (slot) {
+        if (db.members.some(x => x.group_id === g.id && x.member_id === slot)) return fail("member_taken");
+      } else {
+        const name = String(body.name ?? "").trim();
+        if (!name || name.length > 30) return fail("name_invalid");
+        slot = `m${Math.max(...g.data.members.map(m => Number(m.id.slice(1)))) + 1}`;
+        g.data = { ...g.data, members: [...g.data.members, { id: slot, name }] };
+      }
+      db.members.push({
+        group_id: g.id,
+        user_id: uid,
+        member_id: slot,
+        role: "guest",
+        joined_at: new Date().toISOString(),
+      });
+      i.uses++;
+      return reply(route, 200, g.id);
+    }
+    if (path === "/rest/v1/rpc/numo_set_my_pay") {
+      const mine = db.members.find(m => m.group_id === body.g && m.user_id === uid);
+      if (!mine) return fail("not_member");
+      const g = db.groups.get(body.g);
+      g.data = {
+        ...g.data,
+        members: g.data.members.map(m => {
+          if (m.id !== mine.member_id) return m;
+          const { pay: _, ...rest } = m;
+          return Object.keys(body.pay).length ? { ...rest, pay: body.pay } : rest;
+        }),
+      };
+      return reply(route, 204);
+    }
+    if (path === "/rest/v1/numo_group_invites") {
+      const g = eq("group_id");
+      return reply(route, 200, isOwner(g) ? db.invites.filter(i => i.group_id === g && !i.revoked) : []);
+    }
     if (path === "/rest/v1/rpc/numo_share_group") {
       if (db.groups.has(body.group_id)) return reply(route, 409, { message: "duplicate key" });
       db.groups.set(body.group_id, { id: body.group_id, owner: uid, data: body.data });

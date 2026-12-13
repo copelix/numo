@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.."
 DB="${NUMO_TEST_DB:-numo_test}"
 psql -q -v ON_ERROR_STOP=1 -d postgres -c "drop database if exists $DB" -c "create database $DB"
 psql -q -v ON_ERROR_STOP=1 -d "$DB" -f tests/sql/supabase-stub.sql
+# Dos veces: volver a correrlo en Supabase no tiene que fallar ni tocar los datos
+PGOPTIONS="-c client_min_messages=warning" psql -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/schema.sql
 PGOPTIONS="-c client_min_messages=warning" psql -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/schema.sql
 status=0
 for f in tests/sql/*.sql; do

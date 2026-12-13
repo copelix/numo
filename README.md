@@ -91,7 +91,7 @@ La conexión con Supabase vive en `public/config.js` y usa solo la clave **publi
 - **Grupos compartidos:** solo los miembros ven un grupo; el dueño cambia sus datos y puede todo, y cada invitado edita solo lo que cargó. Las reglas se prueban en un PostgreSQL de verdad con `npm run test:sql` (también en GitHub Actions).
 - **Política de contenido estricta** (`public/_headers`): solo scripts propios, conexiones solo a Supabase, sin iframes, HSTS.
 - **Todo el texto que carga el usuario se escapa** antes de mostrarse, y los datos se validan al leerlos.
-- **Borrar la cuenta** elimina los datos y el usuario desde la propia app.
+- **Borrar la cuenta** elimina los datos y el usuario desde la propia app. Los grupos compartidos de esa cuenta pasan a otro miembro (primero a alguien con mail, y entre ellos al que se sumó antes); si no queda nadie, se borran.
 
 ## Créditos
 

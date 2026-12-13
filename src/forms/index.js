@@ -6,6 +6,7 @@ import { AuthForms } from "./auth.js";
 import { PlanningForms } from "./planning.js";
 import { SheetImportForms } from "./sheet-import.js";
 import { ExportForms } from "./export.js";
+import { JoinForms } from "./join.js";
 
 /* =========================================================================
    12. FORMULARIOS
@@ -19,4 +20,5 @@ export const Forms = {
   ...PlanningForms,
   ...SheetImportForms,
   ...ExportForms,
+  ...JoinForms,
 };
