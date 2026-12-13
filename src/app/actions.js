@@ -150,14 +150,36 @@ export const Actions = {
   "edit-shared-item": (id, el) => Forms.sharedItem(el.dataset.event, id),
   "share-shared": id => Shared.share(id),
   "shared-mine": id => Forms.sharedMine(id),
-  "toggle-shared-settled": id =>
-    Store.commit(state => {
-      const ev = state.shared.find(x => x.id === id);
-      if (ev) {
-        ev.settled = !ev.settled;
-        delete ev.demo;
-      }
+  "settle-shared": id => Forms.settleShared(id),
+  "share-group": id => Forms.shareGroup(id),
+  "invite-group": id => Forms.sharedInvite(id),
+  "leave-group": id => Forms.leaveGroup(id),
+  "remove-shared-account": (id, el) => Forms.removeSharedAccount(el.dataset.event, id),
+  "upgrade-account": () => Forms.upgradeAccount(),
+  "shared-auto": id => Forms.sharedAuto(id),
+  "edit-shared-member": (id, el) => Forms.sharedMember(el.dataset.event, id),
+  "shared-pay": (id, el) =>
+    Forms.sharedPayment(id, {
+      from: el.dataset.from,
+      to: el.dataset.to,
+      amount: el.dataset.amount ? Number(el.dataset.amount) : undefined,
+      currency: el.dataset.currency,
     }),
+  "copy-text": async (text, el) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      Toast.show(`Copiado: ${text}`);
+    } catch {
+      // Sin portapapeles: se selecciona para copiar a mano
+      const range = document.createRange();
+      range.selectNodeContents(el.previousElementSibling ?? el);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+      Toast.show("Seleccionado: copialo a mano.");
+    }
+  },
+  "shared-convert": id => Forms.sharedConvert(id),
+  "remove-shared-payment": (id, el) => Forms.removeSharedPayment(el.dataset.event, id),
   "auth-signup": () => Forms.auth("signup"),
   "auth-login": () => Forms.auth("login"),
   "auth-later": () => {
@@ -183,7 +205,7 @@ export const Actions = {
     const ok = await Modal.confirm({
       title: "Borrar tu cuenta",
       message:
-        "Se borran tu cuenta y todos tus datos guardados en ella, para siempre. Si querés, antes bajá una copia en Más → Tus datos.",
+        "Se borran tu cuenta y todos tus datos guardados en ella, para siempre. Los grupos compartidos que armaste pasan a otra persona del grupo. Si querés, antes bajá una copia en Más → Tus datos.",
       confirmLabel: "Borrar para siempre",
       danger: true,
     });

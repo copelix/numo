@@ -1982,3 +1982,116 @@ input[list]::-webkit-calendar-picker-indicator {
 .raise__fields {
   margin-top: 4px;
 }
+
+/* Saldos de un grupo compartido: nombre y saldo arriba, el detalle abajo con todo el ancho */
+.mini-list--balances li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  row-gap: 2px;
+}
+.mini-list--balances .delta {
+  max-width: 62vw;
+  text-align: right;
+  white-space: normal;
+}
+.mini-list--balances small {
+  grid-column: 1 / -1;
+}
+.shared-rate {
+  margin: 0;
+}
+
+/* Gastos compartidos: personas, división y pagos */
+.person--button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.person--button:hover {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.split-box {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.split-box legend {
+  padding: 0;
+}
+.split-box > .btn {
+  justify-self: start;
+}
+.split-rows {
+  display: grid;
+  gap: 6px;
+}
+.split-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px minmax(72px, auto);
+  align-items: center;
+  gap: 8px;
+}
+.split-row > .input[hidden] {
+  display: block;
+  visibility: hidden;
+}
+.split-row .check {
+  min-height: 40px;
+}
+.split-row__share {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+[data-payer-many] .split-row {
+  grid-template-columns: minmax(0, 1fr) 140px;
+}
+.transfer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+.pay-details {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pay-details li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.pay-details__value {
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+/* Link para invitar a un grupo */
+.invite-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.invite-link .input {
+  font-family: var(--mono);
+  font-size: 13px;
+}

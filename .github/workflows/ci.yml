@@ -32,3 +32,24 @@ jobs:
           name: reporte-playwright
           path: test-results/
           retention-days: 7
+
+  # Las tablas y reglas de acceso de supabase/schema.sql, probadas en un PostgreSQL de verdad
+  sql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v7
+      - name: Esquema y reglas de acceso (PostgreSQL)
+        run: scripts/test-sql.sh

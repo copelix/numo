@@ -11,9 +11,13 @@ import {
   USAGE,
 } from "../config.js";
 import { PaymentMethods } from "./payment-methods.js";
+import { transfers } from "./split.js";
 import { Dates } from "../lib/dates.js";
 import { asArray, clamp, deepClone, isHexColor, toNumber, uid } from "../lib/utils.js";
 import { Theme } from "../ui/theme.js";
+
+/** Tipos de dólar para convertir pesos en un grupo (ArgentinaDatos). El MEP ("bolsa") es el predeterminado. */
+const FX_DOLAR_TYPES = ["bolsa", "blue", "oficial", "tarjeta"];
 
 /* =========================================================================
    4. ESQUEMA DE DATOS: estado inicial, validación y migración desde la v1
@@ -153,48 +157,128 @@ export const Schema = {
   },
 
   /** Gasto compartido: la persona 0 sos vos. Cada gasto dice quién pagó y entre quiénes se divide. */
+  /**
+   * Un grupo de gastos compartidos. Acepta el formato nuevo (miembros con id, monedas por gasto,
+   * pagos) y el viejo (personas por posición, una moneda, marca de "saldado"), que convierte sin
+   * cambiar ningún saldo: ver migrateSharedEvent.
+   */
   sharedEvent(x) {
     if (!x || !String(x.name ?? "").trim()) return null;
-    const people = asArray(x.people)
-      .map(p =>
-        String(p ?? "")
+    const src = Array.isArray(x.members) ? x : migrateSharedEvent(x);
+    if (!src) return null;
+    const date = Dates.isValid(src.date) ? src.date : Dates.today();
+    const currency = CURRENCIES.includes(src.currency) ? src.currency : "ARS";
+    const members = [];
+    for (const m of asArray(src.members)) {
+      const id = String(m?.id ?? "").slice(0, 40);
+      const name = String(m?.name ?? "")
+        .trim()
+        .slice(0, 30);
+      if (!id || !name || members.some(o => o.id === id) || members.length >= 20) continue;
+      // Datos para pagarle (alias de Mercado Pago, usuario de Venmo, Zelle): solo se muestran para copiar
+      const pay = {};
+      for (const k of ["mp", "venmo", "zelle"]) {
+        const v = String(m.pay?.[k] ?? "")
           .trim()
-          .slice(0, 30),
-      )
-      .filter(Boolean)
-      .slice(0, 20);
-    if (people.length < 2) return null;
-    const n = people.length;
-    const items = asArray(x.items)
+          .slice(0, 60);
+        if (v) pay[k] = v;
+      }
+      members.push({ id, name, ...(Object.keys(pay).length ? { pay } : {}) });
+    }
+    if (members.length < 2) return null;
+    const ids = new Set(members.map(m => m.id));
+    const money = v => Math.round(Math.max(0, toNumber(v)) * 100) / 100;
+    const items = asArray(src.items)
       .map(it => {
-        const amount = Math.max(0, toNumber(it?.amount));
+        const amount = money(it?.amount);
         if (!amount || !String(it?.description ?? "").trim()) return null;
-        const among = [
-          ...new Set(
-            asArray(it.among)
-              .map(Number)
-              .filter(i => Number.isInteger(i) && i >= 0 && i < n),
-          ),
-        ].sort((a, b) => a - b);
+        const cur = CURRENCIES.includes(it.currency) ? it.currency : currency;
+        const payers = asArray(it.payers)
+          .filter(p => ids.has(p?.m) && money(p.amount) > 0)
+          .map(p => ({ m: p.m, amount: money(p.amount) }));
+        const among = [...new Set(asArray(it.split?.among).filter(m => ids.has(m)))];
+        const mode = ["equal", "exact", "percent", "shares"].includes(it.split?.mode) ? it.split.mode : "equal";
+        const values = {};
+        if (mode !== "equal")
+          for (const [m, v] of Object.entries(it.split?.values ?? {}))
+            if (ids.has(m) && toNumber(v) > 0) values[m] = Math.round(toNumber(v) * 100) / 100;
+        const pct = v => clamp(Math.round(toNumber(v) * 100) / 100, 0, 100);
+        const rate = cur === currency ? 1 : Math.max(0, toNumber(it.rate));
         return {
           id: String(it.id || uid()),
           description: String(it.description).trim().slice(0, 60),
+          date: Dates.isValid(it.date) ? it.date : date,
           amount,
-          paidBy: clamp(Math.round(Number(it.paidBy) || 0), 0, n - 1),
-          among: among.length ? among : people.map((_, i) => i),
+          currency: cur,
+          rate,
+          rateSource: cur === currency ? "" : String(it.rateSource ?? "").slice(0, 60),
+          rateDate: Dates.isValid(it.rateDate) ? it.rateDate : "",
+          payers: payers.length ? payers : [{ m: members[0].id, amount }],
+          split:
+            mode === "equal" || !Object.keys(values).length
+              ? { mode: "equal", among: among.length ? among : members.map(m => m.id) }
+              : { mode, among: Object.keys(values), values },
+          ...(pct(it.tip) ? { tip: pct(it.tip) } : {}),
+          ...(pct(it.tax) ? { tax: pct(it.tax) } : {}),
+          ...by(it),
+        };
+      })
+      .filter(Boolean);
+    const payments = asArray(src.payments)
+      .map(p => {
+        if (p?.kind === "convert") {
+          const target = CURRENCIES.includes(p.target) ? p.target : null;
+          const rates = Object.fromEntries(
+            Object.entries(p.rates ?? {}).filter(([c, r]) => CURRENCIES.includes(c) && toNumber(r) > 0),
+          );
+          const moves = asArray(p.moves).filter(
+            mv => ids.has(mv?.m) && CURRENCIES.includes(mv.currency) && rates[mv.currency],
+          );
+          if (!target || !moves.length) return null;
+          return {
+            id: String(p.id || uid()),
+            kind: "convert",
+            date: Dates.isValid(p.date) ? p.date : date,
+            target,
+            rates,
+            moves: moves.map(mv => ({
+              m: mv.m,
+              currency: mv.currency,
+              amount: Math.round(toNumber(mv.amount) * 100) / 100,
+            })),
+            ...by(p),
+          };
+        }
+        const amount = money(p?.amount);
+        if (!amount || !ids.has(p.from) || !ids.has(p.to) || p.from === p.to) return null;
+        return {
+          id: String(p.id || uid()),
+          date: Dates.isValid(p.date) ? p.date : date,
+          from: p.from,
+          to: p.to,
+          amount,
+          currency: CURRENCIES.includes(p.currency) ? p.currency : currency,
+          note: String(p.note ?? "").slice(0, 80),
+          ...by(p),
         };
       })
       .filter(Boolean);
     return {
-      id: String(x.id || uid()),
-      name: String(x.name).trim().slice(0, 60),
-      date: Dates.isValid(x.date) ? x.date : Dates.today(),
-      currency: CURRENCIES.includes(x.currency) ? x.currency : "ARS",
-      people,
+      id: String(src.id || uid()),
+      name: String(src.name).trim().slice(0, 60),
+      date,
+      currency,
+      dolar: FX_DOLAR_TYPES.includes(src.dolar) ? src.dolar : "bolsa",
+      // Tu parte entra sola a tus gastos ("auto") o no ("off"). Los grupos de antes de esta opción
+      // arrancan apagados, para no cambiar los totales de meses ya cerrados; los nuevos la prenden al crearse
+      personal: ["auto", "off"].includes(src.personal) ? src.personal : "off",
+      categoryId: String(src.categoryId ?? "comida").slice(0, 40),
+      members,
       items,
-      settled: Boolean(x.settled),
-      ...(x.expenseId ? { expenseId: String(x.expenseId) } : {}),
-      ...(x.demo ? { demo: true } : {}),
+      payments,
+      ...(src.expenseId ? { expenseId: String(src.expenseId) } : {}),
+      ...(src.demo ? { demo: true } : {}),
+      ...sharedCloud(src.cloud, ids),
     };
   },
 
@@ -256,6 +340,10 @@ export const Schema = {
           }
         : {}),
       ...(e.cardTax ? { cardTax: true } : {}),
+      // Gasto personal que viene de un gasto compartido (lo maneja core/shared-personal.js)
+      ...(typeof e.shared?.group === "string" && typeof e.shared?.item === "string"
+        ? { shared: { group: e.shared.group, item: e.shared.item } }
+        : {}),
       ...(e.demo ? { demo: true } : {}),
     };
   },
@@ -345,3 +433,87 @@ export const Schema = {
     };
   },
 };
+
+/**
+ * Formato viejo → nuevo. Personas (por posición) → miembros "m1", "m2"… (el primero sos vos);
+ * cada gasto toma la moneda y la fecha del grupo, con cotización 1; "saldado" → los pagos que
+ * faltaban para quedar a mano, con la nota "Saldado antes de la actualización".
+ */
+export function migrateSharedEvent(x) {
+  const people = asArray(x.people)
+    .map(p =>
+      String(p ?? "")
+        .trim()
+        .slice(0, 30),
+    )
+    .filter(Boolean)
+    .slice(0, 20);
+  if (people.length < 2) return null;
+  const id = i => `m${i + 1}`;
+  const n = people.length;
+  const date = Dates.isValid(x.date) ? x.date : Dates.today();
+  const currency = CURRENCIES.includes(x.currency) ? x.currency : "ARS";
+  const items = asArray(x.items)
+    .map(it => {
+      const amount = Math.max(0, toNumber(it?.amount));
+      if (!amount || !String(it?.description ?? "").trim()) return null;
+      const among = [
+        ...new Set(
+          asArray(it.among)
+            .map(Number)
+            .filter(i => Number.isInteger(i) && i >= 0 && i < n),
+        ),
+      ].sort((a, b) => a - b);
+      const paidBy = clamp(Math.round(Number(it.paidBy) || 0), 0, n - 1);
+      return {
+        id: String(it.id || uid()),
+        description: it.description,
+        date,
+        amount,
+        currency,
+        rate: 1,
+        rateSource: "",
+        rateDate: "",
+        payers: [{ m: id(paidBy), amount }],
+        split: { mode: "equal", among: (among.length ? among : people.map((_, i) => i)).map(id) },
+      };
+    })
+    .filter(Boolean);
+  const ev = { ...x, members: people.map((name, i) => ({ id: id(i), name })), date, currency, items, payments: [] };
+  delete ev.people;
+  delete ev.settled;
+  if (x.settled)
+    ev.payments = transfers(ev).map(t => ({
+      id: uid(),
+      date,
+      from: t.from,
+      to: t.to,
+      amount: t.amount,
+      currency: t.currency,
+      note: "Saldado antes de la actualización",
+    }));
+  return ev;
+}
+
+/** Quién cargó un gasto o pago de un grupo compartido entre cuentas (id de la cuenta). */
+function by(x) {
+  return typeof x?.by === "string" && /^[\w-]{1,60}$/.test(x.by) ? { by: x.by } : {};
+}
+
+/**
+ * Datos de un grupo compartido entre cuentas: tu rol ("owner" o "guest"), qué miembro sos
+ * vos y qué cuentas están unidas a qué miembro. Los datos del grupo viven en la base
+ * (ver sync/shared-cloud.js); esto es lo que necesita la pantalla.
+ */
+function sharedCloud(cloud, ids) {
+  if (!cloud || !["owner", "guest"].includes(cloud.role) || !ids.has(cloud.me)) return {};
+  const accounts = asArray(cloud.accounts)
+    .filter(a => ids.has(a?.member) && ["owner", "guest"].includes(a.role))
+    .map(a => ({
+      member: a.member,
+      role: a.role,
+      user: String(a.user ?? "").slice(0, 60),
+      joined: String(a.joined ?? "").slice(0, 40),
+    }));
+  return { cloud: { role: cloud.role, me: cloud.me, accounts } };
+}

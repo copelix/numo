@@ -47,12 +47,12 @@ describe("gastos compartidos", () => {
       ],
     });
   it("calcula cuánto puso y cuánto le toca a cada uno", () => {
-    expect(Shared.balances(ev()).map(r => Math.round(r.balance))).toEqual([144000, 0, -48000, -96000]);
+    expect(Shared.balances(ev()).map(r => Math.round(r.by.ARS.balance))).toEqual([144000, 0, -48000, -96000]);
   });
   it("resuelve con la menor cantidad de transferencias", () => {
     expect(Shared.transfers(ev())).toEqual([
-      { from: 3, to: 0, amount: 96000 },
-      { from: 2, to: 0, amount: 48000 },
+      { from: "m4", to: "m1", amount: 96000, currency: "ARS" },
+      { from: "m3", to: "m1", amount: 48000, currency: "ARS" },
     ]);
   });
   it("divide solo entre los que participaron de cada gasto", () => {
@@ -61,7 +61,7 @@ describe("gastos compartidos", () => {
       people: ["Yo", "Ana", "Leo"],
       items: [{ description: "Vino", amount: 9000, paidBy: 1, among: [1, 2] }],
     });
-    expect(Shared.transfers(e)).toEqual([{ from: 2, to: 1, amount: 4500 }]);
+    expect(Shared.transfers(e)).toEqual([{ from: "m3", to: "m2", amount: 4500, currency: "ARS" }]);
   });
   it("arma un resumen para mandar al grupo", () => {
     const text = Shared.summary(ev());

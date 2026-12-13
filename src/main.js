@@ -26,6 +26,7 @@ import * as libStorage from "./lib/storage.js";
 import * as libUtils from "./lib/utils.js";
 import * as syncBackup from "./sync/backup.js";
 import * as syncCloud from "./sync/cloud.js";
+import * as syncSharedCloud from "./sync/shared-cloud.js";
 import * as syncSync from "./sync/sync.js";
 import * as uiCalendar from "./ui/calendar.js";
 import * as uiCharts from "./ui/charts.js";
@@ -62,6 +63,7 @@ import { Dolar } from "./core/dolar.js";
 import { IpcSync } from "./core/inflation.js";
 import { Schema } from "./core/schema.js";
 import { Store } from "./core/store.js";
+import { Forms } from "./forms/index.js";
 import { Persist } from "./sync/backup.js";
 import { Sync } from "./sync/sync.js";
 import { Theme } from "./ui/theme.js";
@@ -70,6 +72,8 @@ export async function boot() {
   Theme.apply();
   Theme.media.addEventListener?.("change", () => Theme.apply());
   bindEvents();
+  // Link para sumarse a un grupo (#/unirse/<token>): se guarda y se sigue cuando la app esté lista
+  Forms.captureJoinLink();
   // 1) Pintar enseguida: la copia de este navegador si existe; si no, "Cargando…"
   const cache = Store.readCache();
   if (cache) Store.state = Schema.normalize(cache.state);
@@ -79,6 +83,7 @@ export async function boot() {
   else Sync.startLocal(cache);
   Dolar.refresh();
   IpcSync.refresh();
+  Forms.resumeJoin();
   if (typeof window.claude?.use !== "function") Persist.ask();
 }
 
@@ -113,6 +118,7 @@ window.__numo = Object.assign(
   libUtils,
   syncBackup,
   syncCloud,
+  syncSharedCloud,
   syncSync,
   uiCalendar,
   uiCharts,
