@@ -12,7 +12,7 @@ import { Toast } from "../ui/toast.js";
    6c. GASTOS COMPARTIDOS: quién puso cuánto y quién le paga a quién
    ========================================================================= */
 /** La web de Numo, para invitar a usarla desde el resumen que se manda al grupo. */
-export const APP_URL = "https://numo-finanzas.netlify.app";
+export const APP_URL = "https://numo.net.ar";
 
 export const Shared = {
   find(id) {

@@ -14,6 +14,7 @@ import { Storage } from "../lib/storage.js";
 import { $ } from "../lib/utils.js";
 import { Backup } from "../sync/backup.js";
 import { Cloud } from "../sync/cloud.js";
+import { Move } from "../sync/move.js";
 import { Sync } from "../sync/sync.js";
 import { Calendar } from "../ui/calendar.js";
 import { Modal } from "../ui/modal.js";
@@ -186,6 +187,8 @@ export const Actions = {
     Storage.write("numo:logoNews", Date.now());
     App.render();
   },
+  "move-go": () => Move.go(),
+  "move-open": () => location.assign(Move.NEW_ORIGIN),
   "auth-later": () => {
     Storage.write("numo:authNudge", Date.now());
     App.render();

@@ -170,6 +170,26 @@ test("aviso del logo nuevo: lo ve quien ya usaba Numo, una sola vez, con lo que 
   expect(await tip({ ios: true, installed: false }, true)).toBe("");
 });
 
+test("en la dirección vieja sale primero el aviso de la mudanza, y el del logo recién después", async ({ context }) => {
+  const { page } = await open(context, new Map());
+  await addExpense(page, { description: "Café", amount: "2500" });
+  // Simula estar en numo-finanzas.netlify.app
+  await app(page, n => {
+    n.Move.isOldHome = () => true;
+    n.Router.go("inicio");
+    n.App.render();
+  });
+  await expect(page.getByText("Numo se mudó a numo.net.ar")).toBeVisible();
+  await expect(page.locator(".banner--news")).toHaveCount(0);
+  // En la dirección nueva ya no hay mudanza: aparece el del logo
+  await app(page, n => {
+    n.Move.isOldHome = () => false;
+    n.App.render();
+  });
+  await expect(page.getByText("Numo se mudó a numo.net.ar")).toHaveCount(0);
+  await expect(page.locator(".banner--news")).toContainText("Numo estrena logo");
+});
+
 test("cambia al tema claro desde Ajustes y lo recuerda", async ({ context }) => {
   const { page } = await open(context, new Map());
   await app(page, n => n.Router.go("ajustes"));
