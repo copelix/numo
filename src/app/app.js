@@ -51,7 +51,7 @@ export const App = {
     if (!Store.state) {
       this.renderNav(view);
       main.innerHTML = String(
-        html`<div class="loading" role="status"><span class="loading__mark" aria-hidden="true"></span><p>Cargando tus datos…</p></div>`,
+        html`<div class="loading" role="status"><svg class="loading__mark" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M48 220V92A48.5 48.5 0 0 1 145 92V164A14.5 14.5 0 0 0 174 164V36H208V164A48.5 48.5 0 0 1 111 164V92A14.5 14.5 0 0 0 82 92V220Z"/></svg><p>Cargando tus datos…</p></div>`,
       );
       return;
     }

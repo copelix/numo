@@ -8,6 +8,7 @@ import { Storage } from "../lib/storage.js";
 import { capitalize } from "../lib/utils.js";
 import { Backup } from "../sync/backup.js";
 import { Cloud } from "../sync/cloud.js";
+import { Move } from "../sync/move.js";
 import { Sync } from "../sync/sync.js";
 import { icon } from "../ui/icons.js";
 
@@ -23,8 +24,62 @@ export const PartsViews = {
     </div></div>`;
   },
 
+  /**
+   * Aviso de una sola vez: Numo estrena logo. Lo ve quien ya usaba la app (no quien llega con los ejemplos),
+   * hasta que toca "Entendido" o hasta fin de febrero de 2027.
+   */
+  logoNews() {
+    if (!Storage.available || Storage.read("numo:logoNews") || !Store.hasUserData()) return "";
+    if (Dates.today() > "2027-02-28") return "";
+    const ua = navigator.userAgent;
+    const device = {
+      ios: /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1),
+      android: /Android/i.test(ua),
+      installed: matchMedia("(display-mode: standalone)").matches || navigator.standalone === true,
+    };
+    const tip = this.logoNewsTip(device, Sync.mode !== "local");
+    return html`<div class="banner banner--info banner--news" role="status">
+      <svg class="banner__app-icon" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect width="256" height="256" rx="56"/><path transform="translate(128 128) scale(.66) translate(-128 -128)" d="M48.75 220V92A47.75 47.75 0 0 1 144.25 92V164A15.25 15.25 0 0 0 174.75 164V36H207.25V164A47.75 47.75 0 0 1 111.75 164V92A15.25 15.25 0 0 0 81.25 92V220Z"/></svg>
+      <div>
+        <strong>Numo estrena logo</strong>
+        <p class="small muted">La n que se da vuelta en una u: lo que entra y lo que sale de tu plata. En la tarjeta del saldo, el logo se llena con lo que te queda del mes.</p>
+        ${tip && html`<p class="small" style="margin-top:6px">${tip}</p>`}
+      </div>
+      <div class="btn-row banner__actions"><button type="button" class="btn btn--compact btn--primary" data-action="logo-news-ok">Entendido</button></div>
+    </div>`;
+  },
+  /** Qué hacer con el ícono de la pantalla de inicio, según el celular. Vacío si no hay nada que hacer. */
+  logoNewsTip({ ios, android, installed }, hasAccount) {
+    if (!installed) return "";
+    if (ios)
+      return hasAccount
+        ? "Para ver el ícono nuevo en tu pantalla de inicio, borrá el acceso a Numo y volvé a agregarlo desde Safari (Compartir → Agregar a inicio). Tus datos siguen en tu cuenta."
+        : "El ícono de tu pantalla de inicio sigue con el dibujo anterior. Antes de cambiarlo, creá tu cuenta en Más → Tu cuenta: si borrás el acceso sin cuenta, se borran los datos de este celular.";
+    if (android) return "El ícono de tu pantalla de inicio se cambia solo en el transcurso del día.";
+    return "";
+  },
+  /** En la dirección vieja: avisa que Numo se mudó y lleva los datos a la nueva. */
+  moveBanner() {
+    if (!Move.isOldHome()) return "";
+    const withAccount = Sync.mode === "cloud" && Cloud.signedIn && !Cloud.isAnonymous;
+    const carry = !withAccount && Store.hasUserData();
+    return html`<div class="banner banner--info" role="status">${icon("sparkle")}<div>
+      <strong>Numo se mudó a numo.net.ar</strong>
+      <p class="small muted">${
+        withAccount
+          ? "Entrá ahí con tu mail y tu contraseña: tus datos te esperan."
+          : carry
+            ? "Tocá el botón y te llevamos con todos tus datos. Acá no se borra nada."
+            : "Es la misma app, con dirección propia."
+      }</p>
+    </div><div class="btn-row banner__actions">
+      <button type="button" class="btn btn--compact btn--primary" data-action="${carry ? "move-go" : "move-open"}">${carry ? "Llevar mis datos" : "Ir a numo.net.ar"}</button>
+    </div></div>`;
+  },
+
   /** Invita a crear la cuenta (web) o recuerda hacer una copia (solo navegador). */
   saveBanner() {
+    if (Move.isOldHome()) return "";
     if (Sync.mode !== "local" || !Storage.available) return "";
     if (Cloud.enabled) {
       if (Storage.read("numo:authNudge") && Date.now() - Number(Storage.read("numo:authNudge")) < 5 * 86400000)

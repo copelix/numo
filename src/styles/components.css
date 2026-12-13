@@ -397,13 +397,9 @@
   text-align: center;
 }
 .loading__mark {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--logo);
-  box-shadow:
-    0 0 0 3px var(--canvas),
-    0 0 0 4px var(--text-3);
+  width: 32px;
+  height: 32px;
+  fill: var(--brand-mark);
   animation: pulse 1.2s ease-in-out infinite;
 }
 @keyframes pulse {
@@ -747,6 +743,22 @@ form[aria-busy="true"] {
 .hint-line:empty {
   display: none;
 }
+/* Aviso del logo nuevo: el ícono de la app en chico, como se ve en el celular */
+.banner__app-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  align-self: flex-start;
+}
+.banner__app-icon rect {
+  fill: #74acdf;
+}
+.banner__app-icon path {
+  fill: #ffffff;
+}
+.banner--news {
+  align-items: flex-start;
+}
 .banner > .banner__actions {
   flex: 1 1 100%;
   justify-content: flex-end;
@@ -780,46 +792,40 @@ form[aria-busy="true"] {
   padding-top: 34px;
   margin-bottom: var(--gap);
 }
-.balance > *:not(.sphere) {
+.balance > *:not(.balance__mark) {
   position: relative;
   z-index: 1;
   text-shadow: var(--balance-text-shadow);
 }
-/* El logo de Numo (la esfera tornasolada con sus anillos) asomando en la esquina del saldo, en los dos temas. */
-.sphere {
+/* El logo de Numo asomando en la esquina del saldo: el trazo se llena con lo que te queda del mes. */
+.balance__mark {
   position: absolute;
   z-index: 0;
-  top: -70px;
-  right: -80px;
-  width: clamp(200px, 55vw, 340px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: var(--logo);
-  animation:
-    sphereSpin 28s linear infinite,
-    sphereFloat 9s ease-in-out infinite;
+  top: 18px;
+  right: 18px;
+  width: 56px;
+  height: 56px;
+  fill: none;
+  stroke-width: 34;
+  stroke-linecap: butt;
+  overflow: visible;
 }
-.sphere::before,
-.sphere::after {
-  content: "";
-  position: absolute;
-  border-radius: 50%;
-  border: 1px solid var(--line);
+.balance__mark-track {
+  stroke: var(--brand-track);
 }
-.sphere::before {
-  inset: -28px;
+.balance__mark-fill {
+  stroke: var(--brand-mark);
+  stroke-dasharray: calc(var(--left) * 1px) 200px;
+  animation: markFill 1.1s var(--ease-out, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
 }
-.sphere::after {
-  inset: -60px;
-}
-@keyframes sphereSpin {
-  to {
-    transform: rotate(360deg);
+@keyframes markFill {
+  from {
+    stroke-dasharray: 0 200px;
   }
 }
-@keyframes sphereFloat {
-  50% {
-    translate: -10px 8px;
+@media (prefers-reduced-motion: reduce) {
+  .balance__mark-fill {
+    animation: none;
   }
 }
 .balance__value {
@@ -1585,8 +1591,10 @@ form[aria-busy="true"] {
   gap: 4px;
   margin: -6px -10px 0;
 }
+.balance__nav {
+  padding-right: 64px; /* lugar para el logo de la esquina */
+}
 .balance__nav .eyebrow {
-  flex: 1;
   text-align: center;
 }
 .balance__nav .btn--icon {

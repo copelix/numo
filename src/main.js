@@ -27,6 +27,7 @@ import * as libUtils from "./lib/utils.js";
 import * as syncBackup from "./sync/backup.js";
 import * as syncCloud from "./sync/cloud.js";
 import * as syncSharedCloud from "./sync/shared-cloud.js";
+import * as syncMove from "./sync/move.js";
 import * as syncSync from "./sync/sync.js";
 import * as uiCalendar from "./ui/calendar.js";
 import * as uiCharts from "./ui/charts.js";
@@ -65,10 +66,14 @@ import { Schema } from "./core/schema.js";
 import { Store } from "./core/store.js";
 import { Forms } from "./forms/index.js";
 import { Persist } from "./sync/backup.js";
+import { Move } from "./sync/move.js";
 import { Sync } from "./sync/sync.js";
 import { Theme } from "./ui/theme.js";
+import { Toast } from "./ui/toast.js";
 
 export async function boot() {
+  // Link de mudanza desde la dirección vieja: guardar esos datos antes de leer la copia del navegador
+  await Move.capture();
   Theme.apply();
   Theme.media.addEventListener?.("change", () => Theme.apply());
   bindEvents();
@@ -78,6 +83,10 @@ export async function boot() {
   const cache = Store.readCache();
   if (cache) Store.state = Schema.normalize(cache.state);
   App.render();
+  if (Move.result === "imported")
+    Toast.show("Listo: trajimos tus datos desde la dirección anterior.", { duration: 6000 });
+  if (Move.result === "kept")
+    Toast.show("Ya tenías datos en esta dirección, así que no cambiamos nada.", { duration: 6000 });
   // 2) Conectar con la cuenta de Claude; sin cuenta, queda guardado en este navegador
   if (await Sync.connect()) await Sync.start(cache);
   else Sync.startLocal(cache);
@@ -118,6 +127,7 @@ window.__numo = Object.assign(
   libUtils,
   syncBackup,
   syncCloud,
+  syncMove,
   syncSharedCloud,
   syncSync,
   uiCalendar,
