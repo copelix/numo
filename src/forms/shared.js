@@ -461,6 +461,12 @@ export const SharedForms = {
     const ev = Shared.find(eventId);
     const member = ev?.members.find(m => m.id === memberId);
     if (!member) return;
+    // En un grupo compartido, cada invitado carga solo sus propios datos (el dueño, los de cualquiera)
+    const viaBase = ev.cloud && !Shared.isOwner(ev);
+    if (viaBase && memberId !== Shared.me(ev)) {
+      Toast.show("Cada persona carga sus propios datos para que le paguen.");
+      return;
+    }
     const pay = member.pay ?? {};
     Modal.open({
       title: `Datos para pagarle a ${member.name}`,
@@ -470,15 +476,36 @@ export const SharedForms = {
         ${Field.input({ label: "Usuario de Venmo", name: "venmo", value: pay.venmo ?? "", maxlength: 60, autocomplete: "off", placeholder: "@usuario", full: true })}
         ${Field.input({ label: "Zelle (mail o teléfono)", name: "zelle", value: pay.zelle ?? "", maxlength: 60, autocomplete: "off", full: true })}
       </div>`,
-      onSubmit: data => {
-        Store.commit(state => {
-          const m = state.shared.find(x => x.id === eventId).members.find(x => x.id === memberId);
-          const next = {};
-          for (const k of ["mp", "venmo", "zelle"]) if (data[k].trim()) next[k] = data[k].trim().slice(0, 60);
-          if (Object.keys(next).length) m.pay = next;
-          else delete m.pay;
-        });
-        Toast.show(`Guardaste los datos de ${member.name}.`);
+      onSubmit: (data, form) => {
+        const next = {};
+        for (const k of ["mp", "venmo", "zelle"]) if (data[k].trim()) next[k] = data[k].trim().slice(0, 60);
+        const apply = () =>
+          Store.commit(state => {
+            const g = state.shared.find(x => x.id === eventId);
+            const m = g.members.find(x => x.id === memberId);
+            if (Object.keys(next).length) m.pay = next;
+            else delete m.pay;
+            if (viaBase) SharedCloud.markMeta(g); // ya quedó guardado en la base
+          });
+        if (!viaBase) {
+          apply();
+          Toast.show(`Guardaste los datos de ${member.name}.`);
+          return;
+        }
+        // Un invitado no puede cambiar los datos del grupo: lo suyo va por una función de la base
+        const button = $('button[type="submit"]', form.closest("dialog"));
+        button.disabled = true;
+        SharedCloud.setMyPay(eventId, next)
+          .then(() => {
+            Modal.close("submit");
+            apply();
+            Toast.show("Guardaste tus datos para que te paguen.");
+          })
+          .catch(error => {
+            button.disabled = false;
+            Toast.show(SharedCloud.joinMessage(error));
+          });
+        return false;
       },
     });
   },
@@ -607,7 +634,8 @@ export const SharedForms = {
     });
     UIState.sharedId = id;
     App.render();
-    Toast.show("Listo: el grupo está en tu cuenta, listo para invitar gente.");
+    Toast.show("Listo: el grupo está en tu cuenta. Ahora mandá el link para invitar.");
+    Forms.sharedInvite(id);
   },
 
   /** "Marcar saldado": registra los pagos que faltan, moneda por moneda. */

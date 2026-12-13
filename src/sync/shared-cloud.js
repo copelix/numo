@@ -161,6 +161,66 @@ export const SharedCloud = {
     }
   },
 
+  /* ---------- Links para sumarse y miembros (parte B) ---------- */
+
+  /** El dueño genera el link del grupo (cancela el anterior). El token se ve solo esta vez. */
+  async createInvite(groupId) {
+    const rows = await Cloud.rpc("numo_create_invite", { g: groupId });
+    const row = Array.isArray(rows) ? rows[0] : rows;
+    return { token: row.token, expiresAt: row.expires_at, maxUses: row.max_uses };
+  },
+  revokeInvites(groupId) {
+    return Cloud.rpc("numo_revoke_invites", { g: groupId });
+  },
+  /** El link activo del grupo, si hay (solo lo ve el dueño): vencimiento y cuántas veces se usó. */
+  async activeInvite(groupId) {
+    const rows = await Cloud.rest(
+      "numo_group_invites",
+      `select=expires_at,max_uses,uses&group_id=eq.${groupId}&revoked=is.false&order=created_at.desc&limit=1`,
+    );
+    const row = rows?.[0];
+    if (!row || Date.parse(row.expires_at) < Date.now() || row.uses >= row.max_uses) return null;
+    return { expiresAt: row.expires_at, maxUses: row.max_uses, uses: row.uses };
+  },
+  /** Antes de sumarse: nombre del grupo, sus miembros y cuáles ya tienen cuenta. */
+  preview(token) {
+    return Cloud.rpc("numo_preview_invite", { token });
+  },
+  /** Sumarse como un miembro que todavía no tiene cuenta, o como alguien nuevo (con su nombre). */
+  join(token, { member = null, name = null } = {}) {
+    return Cloud.rpc("numo_join_group", { token, member, name });
+  },
+  /** Cada uno carga sus propios datos para que le paguen. */
+  async setMyPay(groupId, pay) {
+    await Cloud.rpc("numo_set_my_pay", { g: groupId, pay });
+  },
+  /** El dueño saca a alguien que se sumó con su cuenta (lo que cargó queda en el grupo). */
+  removeMember(groupId, userId) {
+    return Cloud.rest("numo_group_members", `group_id=eq.${groupId}&user_id=eq.${userId}`, {
+      method: "DELETE",
+      headers: { Prefer: "return=minimal" },
+    });
+  },
+  /** Recuerda los datos del grupo como ya guardados (después de cambiarlos con una función de la base). */
+  markMeta(ev) {
+    this.written.set(`${ev.id}|meta`, JSON.stringify(this.meta(ev)));
+  },
+  /** Mensaje para los errores de los links y de sumarse. */
+  joinMessage(error) {
+    const msg = String(error?.message ?? "");
+    if (msg.includes("invite_expired")) return "Este link venció. Pedile uno nuevo a quien te invitó.";
+    if (msg.includes("invite_used_up"))
+      return "Este link ya se usó para todas las personas del grupo. Pedile uno nuevo.";
+    if (msg.includes("invite_invalid"))
+      return "Este link no existe o lo cancelaron. Pedile uno nuevo a quien te invitó.";
+    if (msg.includes("member_taken"))
+      return "Esa persona ya se sumó desde otra cuenta. Elegí otra, o sumate como alguien nuevo.";
+    if (msg.includes("name_invalid")) return "Escribí tu nombre (hasta 30 letras).";
+    if (msg.includes("group_full")) return "El grupo ya tiene 20 personas, que es el máximo.";
+    if (error?.code === "unavailable") return "Sin conexión. Probá de nuevo en un rato.";
+    return "No se pudo. Probá de nuevo en un rato.";
+  },
+
   /** ¿Hay algo de los grupos compartidos que todavía no se subió? */
   pending(state) {
     for (const ev of state.shared.filter(g => g.cloud)) {

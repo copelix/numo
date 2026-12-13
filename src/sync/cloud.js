@@ -29,6 +29,9 @@ export const Cloud = {
   get email() {
     return this.session?.user?.email ?? "";
   },
+  get isAnonymous() {
+    return Boolean(this.session?.user?.anonymous);
+  },
 
   restore() {
     const saved = Storage.read(this.SESSION_KEY);
@@ -46,7 +49,12 @@ export const Cloud = {
       access_token: data.access_token,
       refresh_token: data.refresh_token,
       expires_at: expiresAt,
-      user: { id: data.user?.id ?? this.session?.user?.id, email: data.user?.email ?? this.session?.user?.email ?? "" },
+      user: {
+        id: data.user?.id ?? this.session?.user?.id,
+        email: data.user?.email ?? this.session?.user?.email ?? "",
+        // Entró sin cuenta (con un link para sumarse a un grupo): no tiene mail ni contraseña
+        anonymous: Boolean(data.user?.is_anonymous ?? this.session?.user?.anonymous),
+      },
     };
     Storage.write(this.SESSION_KEY, this.session);
   },
@@ -133,6 +141,23 @@ export const Cloud = {
     );
   },
 
+  /**
+   * Entrar sin cuenta (para sumarse a un grupo con un link). Supabase crea un usuario anónimo,
+   * que funciona como cualquier otro hasta que guarde un mail. Hay que tener activado el
+   * ingreso anónimo en Supabase (Authentication → Sign In / Providers → Anonymous).
+   */
+  async signInAnonymously() {
+    const data = await this.request("/auth/v1/signup", { method: "POST", auth: false, body: {} });
+    if (!data?.access_token) throw Object.assign(new Error("Sin sesión"), { code: "rejected" });
+    this.keep(data);
+  },
+
+  /** Quien entró sin cuenta guarda un mail y una contraseña: sigue siendo el mismo usuario, con todo lo suyo. */
+  async upgrade(email, password) {
+    const user = await this.request("/auth/v1/user", { method: "PUT", body: { email, password } });
+    this.keep({ ...this.session, user: { ...user, is_anonymous: false } });
+  },
+
   async signOut() {
     try {
       await this.request("/auth/v1/logout", { method: "POST" });
@@ -179,6 +204,10 @@ export const Cloud = {
     if (reason === "email_not_confirmed")
       return "La cuenta necesita confirmar el mail, y eso todavía no está activado en Numo.";
     if (reason === "signup_disabled") return "Por ahora no se pueden crear cuentas nuevas.";
+    if (reason === "anonymous_provider_disabled")
+      return "Por ahora, para sumarte a un grupo necesitás una cuenta de Numo: creá una o entrá a la tuya.";
+    if (reason === "email_exists" || /already been registered/i.test(error?.message))
+      return "Ese mail ya tiene cuenta. Usá otro, o entrá con ese mail (lo de esta sesión queda acá).";
     return "No se pudo. Probá de nuevo en un rato.";
   },
 

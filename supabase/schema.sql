@@ -179,3 +179,174 @@ end;
 $$;
 revoke execute on function public.numo_share_group(uuid, jsonb, text, jsonb) from public, anon;
 grant execute on function public.numo_share_group(uuid, jsonb, text, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Links para sumarse a un grupo (Fase 5, parte B)
+-- El link lleva un token al azar; acá se guarda solo su hash (sha256), así ni quien lea
+-- la base puede armar un link que funcione. Vence a los 7 días, sirve como mucho para
+-- tantas personas como miembros tenga el grupo y el dueño lo puede cancelar. Hay un solo
+-- link activo por grupo: generar uno nuevo cancela el anterior.
+-- ---------------------------------------------------------------------
+create table if not exists public.numo_group_invites (
+  token_hash text        primary key,
+  group_id   uuid        not null references public.numo_groups (id) on delete cascade,
+  created_by uuid        references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  max_uses   integer     not null check (max_uses between 1 and 50),
+  uses       integer     not null default 0,
+  revoked    boolean     not null default false
+);
+alter table public.numo_group_invites enable row level security;
+drop policy if exists "links: los ve el dueño del grupo" on public.numo_group_invites;
+create policy "links: los ve el dueño del grupo" on public.numo_group_invites
+  for select to authenticated using (public.numo_is_owner(group_id));
+revoke all on public.numo_group_invites from anon;
+grant select on public.numo_group_invites to authenticated;
+-- Se crean, se cancelan y se usan solo con las funciones de abajo.
+
+create or replace function public.numo_token_hash(token text)
+returns text language sql immutable set search_path = '' as $$
+  select encode(sha256(convert_to(token, 'UTF8')), 'hex');
+$$;
+
+-- El dueño genera el link del grupo (y cancela el anterior). Devuelve el token: es la única vez que se ve.
+create or replace function public.numo_create_invite(g uuid)
+returns table (token text, expires_at timestamptz, max_uses integer)
+language plpgsql security definer set search_path = '' as $$
+declare
+  t text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  n integer;
+begin
+  if not public.numo_is_owner(g) then raise exception 'not_owner'; end if;
+  select greatest(1, least(50, jsonb_array_length(coalesce(x.data->'members', '[]'::jsonb))))
+    into n from public.numo_groups x where x.id = g;
+  update public.numo_group_invites i set revoked = true where i.group_id = g and not i.revoked;
+  insert into public.numo_group_invites (token_hash, group_id, created_by, expires_at, max_uses)
+    values (public.numo_token_hash(t), g, auth.uid(), now() + interval '7 days', n);
+  return query select t, now() + interval '7 days', n;
+end;
+$$;
+
+-- El dueño cancela el link activo del grupo.
+create or replace function public.numo_revoke_invites(g uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.numo_is_owner(g) then raise exception 'not_owner'; end if;
+  update public.numo_group_invites i set revoked = true where i.group_id = g and not i.revoked;
+end;
+$$;
+
+-- Busca un link y dice por qué no sirve, si no sirve.
+create or replace function public.numo_valid_invite(token text)
+returns public.numo_group_invites language plpgsql stable security definer set search_path = '' as $$
+declare
+  i public.numo_group_invites;
+begin
+  select * into i from public.numo_group_invites where token_hash = public.numo_token_hash(token);
+  if not found or i.revoked then raise exception 'invite_invalid'; end if;
+  if i.expires_at < now() then raise exception 'invite_expired'; end if;
+  if i.uses >= i.max_uses then raise exception 'invite_used_up'; end if;
+  return i;
+end;
+$$;
+
+-- Antes de sumarse: el nombre del grupo y sus miembros, con cuáles ya tienen cuenta (para "¿Quién sos?").
+create or replace function public.numo_preview_invite(token text)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  i public.numo_group_invites;
+  g public.numo_groups;
+begin
+  if auth.uid() is null then raise exception 'Sin sesión'; end if;
+  i := public.numo_valid_invite(token);
+  select * into g from public.numo_groups where id = i.group_id;
+  return jsonb_build_object(
+    'group_id', g.id,
+    'name', g.data->>'name',
+    'already', exists (select 1 from public.numo_group_members m where m.group_id = g.id and m.user_id = auth.uid()),
+    'members', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', e->>'id',
+        'name', e->>'name',
+        'taken', exists (select 1 from public.numo_group_members m where m.group_id = g.id and m.member_id = e->>'id')))
+      from jsonb_array_elements(g.data->'members') e), '[]'::jsonb));
+end;
+$$;
+
+-- Sumarse con el link: como uno de los miembros que todavía no tiene cuenta, o como alguien nuevo.
+create or replace function public.numo_join_group(token text, member text default null, name text default null)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  i public.numo_group_invites;
+  g public.numo_groups;
+  slot text := member;
+  next_id integer;
+begin
+  if auth.uid() is null then raise exception 'Sin sesión'; end if;
+  i := public.numo_valid_invite(token);
+  perform 1 from public.numo_group_invites where token_hash = i.token_hash for update;
+  if exists (select 1 from public.numo_group_members m where m.group_id = i.group_id and m.user_id = auth.uid()) then
+    return i.group_id; -- ya estaba: no gasta un uso
+  end if;
+  select * into g from public.numo_groups where id = i.group_id for update;
+  if slot is not null then
+    if not exists (select 1 from jsonb_array_elements(g.data->'members') e where e->>'id' = slot) then
+      raise exception 'member_unknown';
+    end if;
+    if exists (select 1 from public.numo_group_members m where m.group_id = g.id and m.member_id = slot) then
+      raise exception 'member_taken';
+    end if;
+  else
+    name := btrim(coalesce(name, ''));
+    if length(name) not between 1 and 30 then raise exception 'name_invalid'; end if;
+    if jsonb_array_length(g.data->'members') >= 20 then raise exception 'group_full'; end if;
+    select coalesce(max(nullif(regexp_replace(e->>'id', '\D', '', 'g'), '')::integer), 0) + 1 into next_id
+      from jsonb_array_elements(g.data->'members') e;
+    slot := 'm' || next_id;
+    update public.numo_groups
+      set data = jsonb_set(data, '{members}', (data->'members') || jsonb_build_array(jsonb_build_object('id', slot, 'name', name))),
+          updated_at = now()
+      where id = g.id;
+  end if;
+  insert into public.numo_group_members (group_id, user_id, member_id, role) values (g.id, auth.uid(), slot, 'guest');
+  update public.numo_group_invites set uses = uses + 1 where token_hash = i.token_hash;
+  return g.id;
+end;
+$$;
+
+-- Cada miembro carga sus propios datos para que le paguen (alias de Mercado Pago, Venmo, Zelle).
+create or replace function public.numo_set_my_pay(g uuid, pay jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  mine text;
+  clean jsonb := jsonb_strip_nulls(jsonb_build_object(
+    'mp', nullif(left(btrim(coalesce(pay->>'mp', '')), 60), ''),
+    'venmo', nullif(left(btrim(coalesce(pay->>'venmo', '')), 60), ''),
+    'zelle', nullif(left(btrim(coalesce(pay->>'zelle', '')), 60), '')));
+begin
+  select m.member_id into mine from public.numo_group_members m where m.group_id = g and m.user_id = auth.uid();
+  if mine is null then raise exception 'not_member'; end if;
+  update public.numo_groups
+    set data = jsonb_set(data, '{members}', (
+      select jsonb_agg(case when e->>'id' = mine
+        then (e - 'pay') || case when clean = '{}'::jsonb then '{}'::jsonb else jsonb_build_object('pay', clean) end
+        else e end order by n)
+      from jsonb_array_elements(data->'members') with ordinality as x(e, n))),
+        updated_at = now()
+    where id = g;
+end;
+$$;
+
+revoke execute on function public.numo_token_hash(text) from public, anon;
+revoke execute on function public.numo_valid_invite(text) from public, anon, authenticated;
+revoke execute on function public.numo_create_invite(uuid) from public, anon;
+revoke execute on function public.numo_revoke_invites(uuid) from public, anon;
+revoke execute on function public.numo_preview_invite(text) from public, anon;
+revoke execute on function public.numo_join_group(text, text, text) from public, anon;
+revoke execute on function public.numo_set_my_pay(uuid, jsonb) from public, anon;
+grant execute on function public.numo_create_invite(uuid) to authenticated;
+grant execute on function public.numo_revoke_invites(uuid) to authenticated;
+grant execute on function public.numo_preview_invite(text) to authenticated;
+grant execute on function public.numo_join_group(text, text, text) to authenticated;
+grant execute on function public.numo_set_my_pay(uuid, jsonb) to authenticated;

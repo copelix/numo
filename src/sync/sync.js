@@ -100,7 +100,13 @@ export const Sync = {
       }
     }
     await this.start(cache);
-    Toast.show(`Listo: tus datos se guardan en tu cuenta (${Cloud.email}).`);
+    Toast.show(
+      Cloud.isAnonymous
+        ? "Listo: entraste sin cuenta. Guardá un mail en Más → Tu cuenta para no perder el acceso."
+        : `Listo: tus datos se guardan en tu cuenta (${Cloud.email}).`,
+    );
+    // Si llegó con un link para sumarse a un grupo, sigue con eso
+    Forms.resumeJoin();
   },
 
   /** Cierra la sesión: los datos quedan en la cuenta y se borran de este dispositivo.
@@ -298,6 +304,10 @@ export const Sync = {
         if (this.provider === "numo") await SharedCloud.push(Store.state);
       } while (this.again);
       this.setStatus("synced");
+      if (this.pullAfterPush) {
+        this.pullAfterPush = false;
+        setTimeout(() => this.pullShared(), 0);
+      }
     } catch (error) {
       // Quien abre una página compartida sin permiso de escritura recibe "invalid_argument"
       // en su primera escritura: sigue funcionando, guardando en su navegador.
@@ -387,12 +397,17 @@ export const Sync = {
     };
   },
 
-  async pullShared() {
-    if (this.running || this.status === "pending" || SharedCloud.pending(Store.state)) return;
+  /** Trae los grupos compartidos. Con { force: true } (al sumarse a uno) no espera a que se suba lo pendiente. */
+  async pullShared({ force = false } = {}) {
+    if (this.provider !== "numo") return;
+    if (!force && (this.running || this.status === "pending" || SharedCloud.pending(Store.state))) {
+      this.pullAfterPush = true; // se lee apenas termine de subir lo pendiente
+      return;
+    }
     try {
       const stubs = Store.state.shared.filter(g => g.cloud).map(g => SharedCloud.stub(g));
       const groups = (await SharedCloud.loadAll(stubs)).map(g => Schema.sharedEvent(g)).filter(Boolean);
-      if (this.running || this.status === "pending") return;
+      if (!force && (this.running || this.status === "pending")) return;
       const before = JSON.stringify(Store.state.shared.filter(g => g.cloud));
       if (JSON.stringify(groups) === before) return;
       Store.state.shared = [...Store.state.shared.filter(g => !g.cloud), ...groups];
@@ -448,7 +463,12 @@ export const Sync = {
     if (this.mode === "connecting") return "Conectando con tu cuenta…";
     if (this.mode === "local")
       return Storage.available ? "Guardado solo en este navegador" : "Vista previa: los datos no se guardan";
-    const where = this.provider === "numo" ? "Guardado en tu cuenta de Numo" : "Guardado en tu cuenta de Claude";
+    const where =
+      this.provider === "numo"
+        ? Cloud.isAnonymous
+          ? "Guardado en tu cuenta sin mail"
+          : "Guardado en tu cuenta de Numo"
+        : "Guardado en tu cuenta de Claude";
     switch (this.status) {
       case "pending":
         return "Cambios por guardar…";
