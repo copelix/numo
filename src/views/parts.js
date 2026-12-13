@@ -8,6 +8,7 @@ import { Storage } from "../lib/storage.js";
 import { capitalize } from "../lib/utils.js";
 import { Backup } from "../sync/backup.js";
 import { Cloud } from "../sync/cloud.js";
+import { Move } from "../sync/move.js";
 import { Sync } from "../sync/sync.js";
 import { icon } from "../ui/icons.js";
 
@@ -23,8 +24,28 @@ export const PartsViews = {
     </div></div>`;
   },
 
+  /** En la dirección vieja: avisa que Numo se mudó y lleva los datos a la nueva. */
+  moveBanner() {
+    if (!Move.isOldHome()) return "";
+    const withAccount = Sync.mode === "cloud" && Cloud.signedIn && !Cloud.isAnonymous;
+    const carry = !withAccount && Store.hasUserData();
+    return html`<div class="banner banner--info" role="status">${icon("sparkle")}<div>
+      <strong>Numo se mudó a numo.net.ar</strong>
+      <p class="small muted">${
+        withAccount
+          ? "Entrá ahí con tu mail y tu contraseña: tus datos te esperan."
+          : carry
+            ? "Tocá el botón y te llevamos con todos tus datos. Acá no se borra nada."
+            : "Es la misma app, con dirección propia."
+      }</p>
+    </div><div class="btn-row banner__actions">
+      <button type="button" class="btn btn--compact btn--primary" data-action="${carry ? "move-go" : "move-open"}">${carry ? "Llevar mis datos" : "Ir a numo.net.ar"}</button>
+    </div></div>`;
+  },
+
   /** Invita a crear la cuenta (web) o recuerda hacer una copia (solo navegador). */
   saveBanner() {
+    if (Move.isOldHome()) return "";
     if (Sync.mode !== "local" || !Storage.available) return "";
     if (Cloud.enabled) {
       if (Storage.read("numo:authNudge") && Date.now() - Number(Storage.read("numo:authNudge")) < 5 * 86400000)

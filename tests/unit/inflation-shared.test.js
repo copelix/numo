@@ -66,6 +66,6 @@ describe("gastos compartidos", () => {
   it("arma un resumen para mandar al grupo", () => {
     const text = Shared.summary(ev());
     expect(text).toContain("Lucía le pasa");
-    expect(text).toContain("Hecho con Numo. Usala gratis: https://numo-finanzas.netlify.app");
+    expect(text).toContain("Hecho con Numo. Usala gratis: https://numo.net.ar");
   });
 });

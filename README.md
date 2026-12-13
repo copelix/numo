@@ -2,7 +2,7 @@
 
 Una app web para ordenar tu plata: ingresos, gastos, suscripciones, cuotas, próximos pagos e informes. Pensada para Argentina, con dólar tarjeta, inflación del INDEC y gastos compartidos entre amigos.
 
-**Probala:** https://numo-finanzas.netlify.app
+**Probala:** https://numo.net.ar
 
 <p>
   <img src="docs/inicio-dark.png" width="200" alt="Inicio, tema oscuro">
