@@ -38,7 +38,7 @@ export const JoinForms = {
     if (token) setTimeout(() => this.joinGroup(token), 0);
   },
 
-  /** Sumarse a un grupo con un link: entrar (sin cuenta o con la tuya), mirar el grupo y elegir quién sos. */
+  /** Sumarse a un grupo con un link: entrar con tu cuenta (o crear una), mirar el grupo y elegir quién sos. */
   async joinGroup(token) {
     if (!Cloud.enabled) {
       Storage.remove(PENDING);
@@ -49,21 +49,15 @@ export const JoinForms = {
       const choice = await Modal.choose({
         title: "Te invitaron a un grupo de Numo",
         message:
-          "Para ver el grupo y cargar gastos, entrá sin cuenta (solo con este dispositivo) o con tu cuenta de Numo. Después podés guardar un mail para no perder el acceso.",
+          "Para ver el grupo y cargar gastos necesitás una cuenta de Numo. Es gratis y te lleva un minuto; al entrar te sumás al grupo.",
         options: [
           { value: "login", label: "Ya tengo cuenta" },
-          { value: "anon", label: "Entrar sin cuenta", variant: "primary" },
+          { value: "signup", label: "Crear cuenta", variant: "primary" },
         ],
       });
-      if (choice === "login") return Forms.auth("login"); // al entrar, Sync sigue con el link
-      if (choice !== "anon") return Storage.remove(PENDING);
-      try {
-        await Cloud.signInAnonymously();
-      } catch (error) {
-        Toast.show(Cloud.authMessage(error), { duration: 8000 });
-        return;
-      }
-      return Sync.signedIn(); // al terminar vuelve a esta función, ya con sesión
+      // Al entrar o crear la cuenta, Sync sigue con el link guardado
+      if (choice === "login" || choice === "signup") return Forms.auth(choice);
+      return Storage.remove(PENDING);
     }
     let info;
     try {
@@ -148,7 +142,8 @@ export const JoinForms = {
     const link = `${location.origin}${location.pathname}#/unirse/${invite.token}`;
     Modal.open({
       title: `Invitar a “${ev.name}”`,
-      description: "Mandá este link por WhatsApp o donde quieras. Quien lo abra entra al grupo, sin crear cuenta.",
+      description:
+        "Mandá este link por WhatsApp o donde quieras. Quien lo abra entra con su cuenta de Numo (o crea una gratis) y queda en el grupo.",
       body: html`<div class="form-grid">
         <div class="field field--full"><span>Link</span>
           <div class="invite-link"><input class="input" readonly value="${link}" aria-label="Link para sumarse" data-invite-link>

@@ -142,18 +142,7 @@ export const Cloud = {
   },
 
   /**
-   * Entrar sin cuenta (para sumarse a un grupo con un link). Supabase crea un usuario anónimo,
-   * que funciona como cualquier otro hasta que guarde un mail. Hay que tener activado el
-   * ingreso anónimo en Supabase (Authentication → Sign In / Providers → Anonymous).
-   */
-  async signInAnonymously() {
-    const data = await this.request("/auth/v1/signup", { method: "POST", auth: false, body: {} });
-    if (!data?.access_token) throw Object.assign(new Error("Sin sesión"), { code: "rejected" });
-    this.keep(data);
-  },
-
-  /**
-   * Quien entró sin cuenta guarda un mail y una contraseña: sigue siendo el mismo usuario, con todo lo suyo.
+   * Quien entró sin cuenta (antes se podía sumar a un grupo así; ahora hace falta una cuenta) guarda un mail y una contraseña: sigue siendo el mismo usuario, con todo lo suyo.
    * Con "Confirm email" apagado en Supabase el mail queda guardado en el acto, sin mandar nada.
    * Si estuviera prendido, Supabase manda un mail y la cuenta sigue sin mail hasta confirmarlo: se avisa.
    */
@@ -210,8 +199,6 @@ export const Cloud = {
     if (reason === "email_not_confirmed")
       return "La cuenta necesita confirmar el mail, y eso todavía no está activado en Numo.";
     if (reason === "signup_disabled") return "Por ahora no se pueden crear cuentas nuevas.";
-    if (reason === "anonymous_provider_disabled")
-      return "Por ahora, para sumarte a un grupo necesitás una cuenta de Numo: creá una o entrá a la tuya.";
     if (reason === "email_exists" || /already been registered/i.test(error?.message))
       return "Ese mail ya tiene cuenta. Usá otro, o entrá con ese mail (lo de esta sesión queda acá).";
     return "No se pudo. Probá de nuevo en un rato.";
