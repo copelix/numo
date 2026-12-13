@@ -35,7 +35,7 @@
   text-decoration: none;
   white-space: nowrap;
 }
-/* Logo de arriba: el símbolo hace de "n" y sigue "umo" dibujado con el mismo grosor de trazo (no es texto). */
+/* Logo de arriba: el símbolo hace de "n" y sigue "umo" dibujado, apoyado en la misma base (no es texto). */
 .brand__logo {
   display: block;
   height: 24px;
