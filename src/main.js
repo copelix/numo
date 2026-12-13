@@ -78,6 +78,7 @@ export async function boot() {
   Theme.media.addEventListener?.("change", () => Theme.apply());
   bindEvents();
   // Link para sumarse a un grupo (#/unirse/<token>): se guarda y se sigue cuando la app esté lista
+  Forms.captureRecoveryLink();
   Forms.captureJoinLink();
   // 1) Pintar enseguida: la copia de este navegador si existe; si no, "Cargando…"
   const cache = Store.readCache();
@@ -93,6 +94,7 @@ export async function boot() {
   Dolar.refresh();
   IpcSync.refresh();
   Forms.resumeJoin();
+  Forms.resumeRecovery();
   if (typeof window.claude?.use !== "function") Persist.ask();
 }
 

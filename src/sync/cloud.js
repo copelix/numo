@@ -153,6 +153,29 @@ export const Cloud = {
     this.keep({ ...this.session, user });
   },
 
+  /** Manda el mail con el link para elegir una contraseña nueva; el link vuelve a esta misma dirección. */
+  async recover(email) {
+    const back = encodeURIComponent(`${location.origin}/`);
+    await this.request(`/auth/v1/recover?redirect_to=${back}`, { method: "POST", auth: false, body: { email } });
+  },
+
+  /** Al volver del mail: el link trae una sesión, la guardamos para poder cambiar la contraseña. */
+  async fromRecoveryLink(params) {
+    const access = params.get("access_token");
+    const user = await this.request("/auth/v1/user", { auth: false, headers: { Authorization: `Bearer ${access}` } });
+    this.keep({
+      access_token: access,
+      refresh_token: params.get("refresh_token"),
+      expires_in: params.get("expires_in"),
+      expires_at: params.get("expires_at"),
+      user,
+    });
+  },
+
+  async setPassword(password) {
+    await this.request("/auth/v1/user", { method: "PUT", body: { password } });
+  },
+
   async signOut() {
     try {
       await this.request("/auth/v1/logout", { method: "POST" });
@@ -198,6 +221,7 @@ export const Cloud = {
       return "Revisá que el mail esté bien escrito.";
     if (reason === "email_not_confirmed")
       return "La cuenta necesita confirmar el mail, y eso todavía no está activado en Numo.";
+    if (reason === "same_password") return "Esa es la misma contraseña que tenías: elegí otra.";
     if (reason === "signup_disabled") return "Por ahora no se pueden crear cuentas nuevas.";
     if (reason === "email_exists" || /already been registered/i.test(error?.message))
       return "Ese mail ya tiene cuenta. Usá otro, o entrá con ese mail (lo de esta sesión queda acá).";
