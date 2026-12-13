@@ -151,6 +151,12 @@ export const Actions = {
   "share-shared": id => Shared.share(id),
   "shared-mine": id => Forms.sharedMine(id),
   "settle-shared": id => Forms.settleShared(id),
+  "share-group": id => Forms.shareGroup(id),
+  "invite-group": id => Forms.sharedInvite(id),
+  "leave-group": id => Forms.leaveGroup(id),
+  "remove-shared-account": (id, el) => Forms.removeSharedAccount(el.dataset.event, id),
+  "upgrade-account": () => Forms.upgradeAccount(),
+  "shared-auto": id => Forms.sharedAuto(id),
   "edit-shared-member": (id, el) => Forms.sharedMember(el.dataset.event, id),
   "shared-pay": (id, el) =>
     Forms.sharedPayment(id, {
@@ -199,7 +205,7 @@ export const Actions = {
     const ok = await Modal.confirm({
       title: "Borrar tu cuenta",
       message:
-        "Se borran tu cuenta y todos tus datos guardados en ella, para siempre. Si querés, antes bajá una copia en Más → Tus datos.",
+        "Se borran tu cuenta y todos tus datos guardados en ella, para siempre. Los grupos compartidos que armaste pasan a otra persona del grupo. Si querés, antes bajá una copia en Más → Tus datos.",
       confirmLabel: "Borrar para siempre",
       danger: true,
     });

@@ -8,6 +8,7 @@ import { Forms } from "../forms/index.js";
 import { Storage } from "../lib/storage.js";
 import { $$, asArray } from "../lib/utils.js";
 import { Cloud } from "./cloud.js";
+import { SharedCloud } from "./shared-cloud.js";
 import { Modal } from "../ui/modal.js";
 import { Toast } from "../ui/toast.js";
 
@@ -99,7 +100,13 @@ export const Sync = {
       }
     }
     await this.start(cache);
-    Toast.show(`Listo: tus datos se guardan en tu cuenta (${Cloud.email}).`);
+    Toast.show(
+      Cloud.isAnonymous
+        ? "Listo: entraste sin cuenta. Guardá un mail en Más → Tu cuenta para no perder el acceso."
+        : `Listo: tus datos se guardan en tu cuenta (${Cloud.email}).`,
+    );
+    // Si llegó con un link para sumarse a un grupo, sigue con eso
+    Forms.resumeJoin();
   },
 
   /** Cierra la sesión: los datos quedan en la cuenta y se borran de este dispositivo.
@@ -110,6 +117,7 @@ export const Sync = {
     this.unsubscribe?.();
     this.unsubscribe = null;
     clearTimeout(this.timer);
+    SharedCloud.reset();
     await Cloud.signOut();
     this.db = null;
     this.uid = null;
@@ -136,6 +144,8 @@ export const Sync = {
       incomeMonths.get(key).push(i);
     }
     const { expenses, incomes, ...core } = state;
+    // De los grupos compartidos entre cuentas, en tu "core" va solo lo tuyo (el resto vive en la base)
+    core.shared = state.shared.map(g => (g.cloud ? SharedCloud.stub(g) : g));
     const docs = new Map();
     for (const [key, items] of months) docs.set(`exp-${key}`, { items });
     for (const [key, items] of incomeMonths) docs.set(`inc-${key}`, { items });
@@ -159,7 +169,11 @@ export const Sync = {
       return snaps.flatMap(snap => (snap.exists ? asArray(snap.data().items) : []));
     };
     const [expenses, incomes] = await Promise.all([readMonths("exp", months), readMonths("inc", incomeMonths)]);
-    return { ...rest, expenses, incomes };
+    // Los grupos compartidos entre cuentas se leen de sus tablas (solo con cuenta de Numo)
+    const stubs = asArray(rest.shared).filter(g => g?.shared);
+    const own = asArray(rest.shared).filter(g => !g?.shared);
+    const shared = this.provider === "numo" ? [...own, ...(await SharedCloud.loadAll(stubs))] : own;
+    return { ...rest, shared, expenses, incomes };
   },
 
   /** Primera conexión: decide qué datos quedan y empieza a escuchar cambios de otros dispositivos. */
@@ -287,8 +301,13 @@ export const Sync = {
           this.everWrote = true;
           this.written.set(id, json);
         }
+        if (this.provider === "numo") await SharedCloud.push(Store.state);
       } while (this.again);
       this.setStatus("synced");
+      if (this.pullAfterPush) {
+        this.pullAfterPush = false;
+        setTimeout(() => this.pullShared(), 0);
+      }
     } catch (error) {
       // Quien abre una página compartida sin permiso de escritura recibe "invalid_argument"
       // en su primera escritura: sigue funcionando, guardando en su navegador.
@@ -333,7 +352,8 @@ export const Sync = {
   /** Escucha "core": si otro dispositivo guardó algo más nuevo, lo trae. */
   watch() {
     this.unsubscribe?.();
-    this.unsubscribe = this.ref("core").onSnapshot(
+    const stopShared = this.provider === "numo" ? this.watchShared() : () => {};
+    const stopCore = this.ref("core").onSnapshot(
       snap => {
         if (!snap.exists || snap.metadata.hasPendingWrites || this.running) return;
         const at = Number(snap.data()?.meta?.updatedAt) || 0;
@@ -347,6 +367,59 @@ export const Sync = {
         if (error.code === "unavailable" && this.provider !== "numo") setTimeout(() => this.watch(), 5000);
       },
     );
+    this.unsubscribe = () => {
+      stopCore?.();
+      stopShared();
+    };
+  },
+
+  /**
+   * Los grupos compartidos los cambian otras personas: se miran cada 20 s con la app a la vista
+   * y al volver a ella. Si hay algo tuyo sin subir, se espera a la próxima vuelta.
+   */
+  watchShared() {
+    let stopped = false;
+    const check = async () => {
+      if (stopped || document.visibilityState !== "visible") return;
+      await this.pullShared();
+    };
+    const timer = setInterval(check, 20000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    addEventListener("focus", onVisible);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      removeEventListener("focus", onVisible);
+    };
+  },
+
+  /** Trae los grupos compartidos. Con { force: true } (al sumarse a uno) no espera a que se suba lo pendiente. */
+  async pullShared({ force = false } = {}) {
+    if (this.provider !== "numo") return;
+    if (!force && (this.running || this.status === "pending" || SharedCloud.pending(Store.state))) {
+      this.pullAfterPush = true; // se lee apenas termine de subir lo pendiente
+      return;
+    }
+    try {
+      const stubs = Store.state.shared.filter(g => g.cloud).map(g => SharedCloud.stub(g));
+      const groups = (await SharedCloud.loadAll(stubs)).map(g => Schema.sharedEvent(g)).filter(Boolean);
+      if (!force && (this.running || this.status === "pending")) return;
+      const before = JSON.stringify(Store.state.shared.filter(g => g.cloud));
+      if (JSON.stringify(groups) === before) return;
+      Store.state.shared = [...Store.state.shared.filter(g => !g.cloud), ...groups];
+      // Tu parte de lo que cargaron otros entra a tus gastos: eso sí se guarda en tu cuenta
+      if (Finance.settle()) Store.save();
+      else {
+        Store.persist();
+        App.render();
+      }
+    } catch (error) {
+      if (error?.code === "auth") this.sessionLost();
+    }
   },
 
   async pullRemote() {
@@ -390,7 +463,12 @@ export const Sync = {
     if (this.mode === "connecting") return "Conectando con tu cuenta…";
     if (this.mode === "local")
       return Storage.available ? "Guardado solo en este navegador" : "Vista previa: los datos no se guardan";
-    const where = this.provider === "numo" ? "Guardado en tu cuenta de Numo" : "Guardado en tu cuenta de Claude";
+    const where =
+      this.provider === "numo"
+        ? Cloud.isAnonymous
+          ? "Guardado en tu cuenta sin mail"
+          : "Guardado en tu cuenta de Numo"
+        : "Guardado en tu cuenta de Claude";
     switch (this.status) {
       case "pending":
         return "Cambios por guardar…";

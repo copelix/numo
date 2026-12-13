@@ -48,13 +48,18 @@ export const MovementsForms = {
       recurring: false,
     };
     const plan = existing?.installmentId && st.installments.find(p => p.id === existing.installmentId);
-    const origin = existing?.subscriptionId
-      ? "Lo registró la app cuando se cobró la suscripción."
-      : existing?.installmentId
-        ? `Es la cuota ${existing.installmentN} de ${existing.installmentCount}${plan ? ` de “${plan.description}”. Para cambiar la compra, andá a Más → Cuotas` : ""}.`
-        : existing?.templateId
-          ? "Lo generó la app a partir de un gasto mensual."
-          : "";
+    // Tu parte de un gasto compartido: el monto, la moneda y la fecha vienen del grupo
+    const group = existing?.shared && st.shared.find(g => g.id === existing.shared.group);
+    const linked = Boolean(existing?.shared);
+    const origin = linked
+      ? `Es tu parte de un gasto del grupo “${group?.name ?? "compartido"}”. El monto y la fecha se cambian desde el grupo; acá podés cambiar la categoría y el método de pago.`
+      : existing?.subscriptionId
+        ? "Lo registró la app cuando se cobró la suscripción."
+        : existing?.installmentId
+          ? `Es la cuota ${existing.installmentN} de ${existing.installmentCount}${plan ? ` de “${plan.description}”. Para cambiar la compra, andá a Más → Cuotas` : ""}.`
+          : existing?.templateId
+            ? "Lo generó la app a partir de un gasto mensual."
+            : "";
     const cuotaOptions = [[1, "Un pago"], ...[2, 3, 4, 5, 6, 9, 10, 12, 18, 24].map(n => [n, `${n} cuotas`])];
 
     Modal.open({
@@ -62,12 +67,12 @@ export const MovementsForms = {
       description: origin,
       body: html`<div class="form-grid">
         ${!existing && QuickEntry.recentsHTML(QuickEntry.recents(st.expenses))}
-        ${Field.number({ label: "Monto", name: "amount", value: e.amount, required: true, min: "0.01" })}
-        ${Field.select({ label: "Moneda", name: "currency", value: e.currency, options: currencyOptions() })}
-        <div class="quick field--full" data-quick>${QuickEntry.amountsHTML(e.currency)}</div>
-        ${Field.input({ label: "Descripción", name: "description", value: e.description, required: true, maxlength: 80, placeholder: "Supermercado, nafta, regalo…", autocomplete: "off", list: "desc-suggest", full: true })}
+        ${Field.number({ label: "Monto", name: "amount", value: e.amount, required: true, min: "0.01", disabled: linked })}
+        ${Field.select({ label: "Moneda", name: "currency", value: e.currency, options: currencyOptions(), disabled: linked })}
+        ${!linked && html`<div class="quick field--full" data-quick>${QuickEntry.amountsHTML(e.currency)}</div>`}
+        ${Field.input({ label: "Descripción", name: "description", value: e.description, required: true, maxlength: 80, placeholder: "Supermercado, nafta, regalo…", autocomplete: "off", list: "desc-suggest", full: true, disabled: linked })}
         ${Field.chips({ label: "Categoría", name: "categoryId", value: e.categoryId, options: st.categories.map(c => [c.id, c.icon, c.name]) })}
-        ${Field.input({ label: "Fecha", name: "date", type: "date", value: e.date, required: true, full: Boolean(existing) })}
+        ${Field.input({ label: "Fecha", name: "date", type: "date", value: e.date, required: true, full: Boolean(existing), disabled: linked })}
         ${!existing && Field.select({ label: "Cuotas", name: "cuotas", value: 1, options: cuotaOptions, id: "exp-cuotas" })}
         <p class="hint-line field--full" data-cuotas-hint aria-live="polite"></p>
         ${Field.cardTax(Boolean(e.cardTax), e.currency)}
@@ -75,7 +80,7 @@ export const MovementsForms = {
           <summary>Más opciones</summary>
           <div class="form-grid">
             ${Field.paymentMethod({ value: e.paymentMethod, full: true })}
-            ${!e.templateId && !e.subscriptionId && !e.installmentId && Field.checkbox({ label: "Se repite todos los meses (alquiler, expensas…)", name: "recurring", checked: e.recurring })}
+            ${!e.templateId && !e.subscriptionId && !e.installmentId && !linked && Field.checkbox({ label: "Se repite todos los meses (alquiler, expensas…)", name: "recurring", checked: e.recurring })}
           </div>
         </details>
       </div>${QuickEntry.descriptionsDatalist(st.expenses)}`,
@@ -102,11 +107,22 @@ export const MovementsForms = {
       },
       onDelete:
         existing &&
+        !linked &&
         (() =>
           Store.commitWithUndo(`Eliminaste “${existing.description}”.`, state => {
             state.expenses = state.expenses.filter(x => x.id !== id);
           })),
       onSubmit: data => {
+        if (linked) {
+          Store.commit(state => {
+            const target = state.expenses.find(x => x.id === id);
+            target.categoryId = data.categoryId;
+            target.paymentMethod = Field.readPaymentMethod(data);
+            PaymentMethods.remember(state, target.paymentMethod);
+          });
+          Toast.show("Gasto actualizado.");
+          return;
+        }
         const values = {
           description: data.description.trim(),
           amount: toNumber(data.amount),

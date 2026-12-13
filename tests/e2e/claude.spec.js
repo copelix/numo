@@ -607,3 +607,105 @@ test("dividir por porcentajes con propina, varios pagadores, datos para pagar y 
   expect(left.find(t => t.from === "m1" && t.to === "m3").amount).toBe(2800);
   expect(errors).toEqual([]);
 });
+
+test("tu parte de un gasto compartido entra sola a tus gastos, y «Pasar a automático» se puede deshacer", async ({
+  context,
+}) => {
+  const { page, errors } = await open(context, new Map());
+  const modal = page.locator("#modal");
+  const mine = () =>
+    app(page, n => n.Store.state.expenses.filter(e => e.shared?.group === "auto").map(e => [e.description, e.amount]));
+  await app(page, n => {
+    n.Store.commit(state => {
+      state.shared.push(
+        n.Schema.sharedEvent({
+          id: "auto",
+          name: "Asado",
+          personal: "auto",
+          currency: "ARS",
+          members: [
+            { id: "m1", name: "Yo" },
+            { id: "m2", name: "Ana" },
+          ],
+          items: [],
+          payments: [],
+        }),
+      );
+    });
+    n.UIState.sharedId = "auto";
+    n.Router.go("compartido");
+  });
+  await page.locator('[data-action="add-shared-item"]').click();
+  await modal.locator('input[name="description"]').fill("Carne");
+  await modal.locator('input[name="amount"]').fill("40000");
+  await modal.locator('button[type="submit"]').click();
+  await expect(page.getByText(/Tu parte entra sola en tus gastos: 1 gasto/)).toBeVisible();
+  expect(await mine()).toEqual([["Carne · Asado", 20000]]);
+
+  // Aparece en Movimientos como "Compartido" y no se borra deslizando ni desde el formulario
+  await app(page, n => n.Router.go("movimientos"));
+  await expect(page.locator(".item", { hasText: "Carne · Asado" }).locator(".badge")).toHaveText("Compartido");
+  await app(page, n => n.Forms.expense(n.Store.state.expenses.find(e => e.shared?.group === "auto").id));
+  await expect(modal.locator('input[name="amount"]')).toBeDisabled();
+  await expect(modal.getByRole("button", { name: "Eliminar" })).toHaveCount(0);
+  await modal.getByRole("button", { name: "Cancelar" }).click();
+
+  // Si se edita el gasto del grupo, el tuyo se actualiza; si se borra, se borra
+  await app(page, n => n.Forms.sharedItem("auto", n.Store.state.shared.find(g => g.id === "auto").items[0].id));
+  await modal.locator('input[name="amount"]').fill("50000");
+  await modal.locator('button[type="submit"]').click();
+  expect(await mine()).toEqual([["Carne · Asado", 25000]]);
+  await app(page, n => n.Forms.sharedItem("auto", n.Store.state.shared.find(g => g.id === "auto").items[0].id));
+  await modal.getByRole("button", { name: "Eliminar" }).click();
+  expect(await mine()).toEqual([]);
+
+  // Un grupo con "mi parte" anotada a mano queda apagado y ofrece pasar a automático
+  await app(page, n => {
+    n.Store.commit(state => {
+      state.expenses.push(
+        n.Schema.expense(
+          {
+            id: "manual",
+            description: "Cena (mi parte)",
+            amount: 7000,
+            currency: "ARS",
+            date: n.Dates.today(),
+            categoryId: "comida",
+          },
+          { ids: new Set(state.categories.map(c => c.id)), fallback: "otros" },
+        ),
+      );
+      state.shared.push(
+        n.Schema.sharedEvent({
+          id: "viejo",
+          name: "Cena",
+          expenseId: "manual",
+          people: ["Yo", "Leo"],
+          items: [{ description: "Pizza", amount: 14000, paidBy: 1, among: [0, 1] }],
+        }),
+      );
+      n.Finance.settle();
+    });
+    n.UIState.sharedId = "viejo";
+    n.Router.go("compartido");
+  });
+  expect(await app(page, n => n.Store.state.shared.find(g => g.id === "viejo").personal)).toBe("off");
+  expect(await app(page, n => n.Store.state.expenses.some(e => e.shared?.group === "viejo"))).toBe(false);
+  await page.getByRole("button", { name: "Pasar a automático" }).click();
+  await expect(modal).toContainText("Se borra el gasto que anotaste a mano");
+  await modal.getByRole("button", { name: "Pasar a automático" }).click();
+  const after = await app(page, n =>
+    n.Store.state.expenses.filter(e => e.id === "manual" || e.shared?.group === "viejo").map(e => [e.id, e.amount]),
+  );
+  expect(after).toEqual([[expect.stringMatching(/^sh-viejo-/), 7000]]);
+  // Deshacer vuelve al gasto anotado a mano
+  await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
+  await expect
+    .poll(() =>
+      app(page, n =>
+        n.Store.state.expenses.filter(e => e.id === "manual" || e.shared?.group === "viejo").map(e => e.id),
+      ),
+    )
+    .toEqual(["manual"]);
+  expect(errors).toEqual([]);
+});

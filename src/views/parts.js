@@ -92,7 +92,12 @@ export const PartsViews = {
     if (Sync.mode === "cloud" && Sync.provider === "numo") {
       return html`<section class="card" id="cuenta">
         <header class="card__head"><h2 class="card__title">Tu cuenta de Numo</h2>${icon("cloud")}</header>
-        <p>Entraste como <strong>${Cloud.email}</strong>. Tus datos se guardan en tu cuenta y se sincronizan entre todos los dispositivos donde entres.</p>
+        ${
+          Cloud.isAnonymous
+            ? html`<p>Entraste <strong>sin cuenta</strong>, con un link para sumarte a un grupo. Tus datos se guardan, pero solo podés entrar desde este dispositivo.</p>
+        <div class="btn-row section"><button type="button" class="btn btn--primary" data-action="upgrade-account">Guardar con un mail</button></div>`
+            : html`<p>Entraste como <strong>${Cloud.email}</strong>. Tus datos se guardan en tu cuenta y se sincronizan entre todos los dispositivos donde entres.</p>`
+        }
         <p class="small muted" style="margin-top:8px">Solo vos los ves. También quedan en este dispositivo, así la app abre sin internet.</p>
         <p class="small" style="margin-top:12px" data-sync-status>${Sync.statusLabel()}</p>
         <div class="btn-row section">

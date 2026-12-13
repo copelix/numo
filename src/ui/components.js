@@ -54,15 +54,17 @@ export const UI = {
   },
 
   expenseRow(e) {
-    const badge = e.subscriptionId
-      ? "Suscripción"
-      : e.installmentId
-        ? `Cuota ${e.installmentN}/${e.installmentCount}`
-        : e.recurring
-          ? "Mensual"
-          : e.templateId
-            ? "Automático"
-            : "";
+    const badge = e.shared
+      ? "Compartido"
+      : e.subscriptionId
+        ? "Suscripción"
+        : e.installmentId
+          ? `Cuota ${e.installmentN}/${e.installmentCount}`
+          : e.recurring
+            ? "Mensual"
+            : e.templateId
+              ? "Automático"
+              : "";
     return html`<li><button type="button" class="item item--button" data-action="edit-expense" data-id="${e.id}">
       ${UI.avatar(Finance.category(e.categoryId))}
       <span class="item__body">

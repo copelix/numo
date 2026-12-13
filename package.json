@@ -9,6 +9,7 @@
     "preview": "node scripts/serve.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:sql": "scripts/test-sql.sh",
     "lint": "biome check .",
     "format": "biome check --write .",
     "check": "npm run lint && npm test && playwright install chromium && npm run test:e2e"

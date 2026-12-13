@@ -136,7 +136,15 @@ export function bindEvents() {
   });
 
   window.addEventListener("popstate", () => Router.sync());
-  window.addEventListener("hashchange", () => Router.sync());
+  window.addEventListener("hashchange", () => {
+    // Un link para sumarse a un grupo abierto con la app ya abierta
+    if (/^#\/?unirse\//.test(location.hash)) {
+      Forms.captureJoinLink();
+      Forms.resumeJoin();
+      return;
+    }
+    Router.sync();
+  });
   window.addEventListener("online", () => Sync.push());
 
   // Al volver a la app: subir lo pendiente y poner el día al día (vencimientos que pasaron).

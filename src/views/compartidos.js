@@ -1,6 +1,7 @@
 import { UIState } from "../app/state.js";
 import { Money } from "../core/money.js";
 import { Shared } from "../core/shared.js";
+import { SharedPersonal } from "../core/shared-personal.js";
 import { itemTotal, SPLIT_MODES, shares, TOLERANCE } from "../core/split.js";
 import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
@@ -56,10 +57,38 @@ export const CompartidosViews = {
       }`;
   },
 
+  /** Quiénes del grupo se sumaron con su cuenta (y el dueño puede sacarlos). */
+  groupAccounts(ev, me, owner) {
+    const day = iso =>
+      iso ? new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "short" }).replace(".", "") : "";
+    return html`<section class="card section">
+      <header class="card__head"><h2 class="card__title">Quiénes están</h2>${owner && html`<button type="button" class="btn btn--compact" data-action="invite-group" data-id="${ev.id}">Invitar</button>`}</header>
+      <ul class="list">${ev.members.map(m => {
+        const account = ev.cloud.accounts.find(a => a.member === m.id);
+        const status = !account
+          ? "Todavía no se sumó"
+          : account.role === "owner"
+            ? "Dueño del grupo"
+            : `Se sumó el ${day(account.joined)}`;
+        return html`<li class="item">
+          <span class="avatar" aria-hidden="true">${icon(account ? "users" : "plus")}</span>
+          <span class="item__body"><span class="item__title"><span>${m.name}${m.id === me && " (vos)"}</span></span><span class="item__meta">${status}</span></span>
+          ${
+            owner &&
+            account?.role === "guest" &&
+            html`<button type="button" class="btn btn--compact btn--ghost" data-action="remove-shared-account" data-id="${account.user}" data-event="${ev.id}" aria-label="Sacar a ${m.name} del grupo">Sacar</button>`
+          }
+        </li>`;
+      })}</ul>
+      ${owner && html`<p class="small muted section">Quien no se sumó igual cuenta para dividir: lo cargás vos. Si alguien abre el link, elige quién es.</p>`}
+    </section>`;
+  },
+
   compartido() {
     const ev = Shared.find(UIState.sharedId);
     if (!ev) return Views.compartidos();
     const me = Shared.me(ev);
+    const owner = Shared.isOwner(ev);
     const name = id => Shared.name(ev, id);
     const rows = Shared.balances(ev);
     const transfers = Shared.transfers(ev);
@@ -71,6 +100,7 @@ export const CompartidosViews = {
       .join(" + ");
     const myShare = Shared.myShareInGroupCurrency(ev);
     const myExpense = ev.expenseId && Store.state.expenses.find(e => e.id === ev.expenseId);
+    const linked = SharedPersonal.linked(Store.state, ev.id);
     const byCurrency = row =>
       Object.fromEntries(
         Object.entries(row.by)
@@ -80,8 +110,21 @@ export const CompartidosViews = {
     return html`
       ${subHead({
         title: ev.name,
-        subtitle: `${capitalize(Dates.formatLong(ev.date))} · ${ev.members.length} personas${totals ? ` · total ${totals}` : ""}`,
-        actions: html`<button type="button" class="btn" data-action="edit-shared" data-id="${ev.id}">Editar</button>`,
+        subtitle: `${capitalize(Dates.formatLong(ev.date))} · ${ev.members.length} personas${totals ? ` · total ${totals}` : ""}${ev.cloud ? (owner ? " · compartido" : ` · te sumaste como ${name(me)}`) : ""}`,
+        actions: html`${
+          !ev.cloud &&
+          !ev.demo &&
+          html`<button type="button" class="btn" data-action="share-group" data-id="${ev.id}">${icon("users", 18)}Compartir</button>`
+        }${
+          ev.cloud &&
+          owner &&
+          html`<button type="button" class="btn btn--primary" data-action="invite-group" data-id="${ev.id}">${icon("users", 18)}Invitar</button>`
+        }${owner && html`<button type="button" class="btn" data-action="edit-shared" data-id="${ev.id}">Editar</button>`}${
+          ev.cloud &&
+          !owner &&
+          html`<button type="button" class="btn" data-action="edit-shared-member" data-id="${me}" data-event="${ev.id}">Mis datos para pagar</button>
+          <button type="button" class="btn btn--ghost" data-action="leave-group" data-id="${ev.id}">Salir del grupo</button>`
+        }`,
         back: ["compartidos", "Compartidos"],
       })}
       <div class="people section" aria-label="Personas: tocá una para cargar sus datos para pagarle">${ev.members.map(
@@ -156,12 +199,29 @@ export const CompartidosViews = {
                 .join(" · ") || "Sin gastos"
             }</small></li>`;
           })}</ul>
+          ${
+            ev.personal === "auto"
+              ? html`<p class="small muted section">${
+                  linked.length
+                    ? `Tu parte entra sola en tus gastos: ${linked.length} ${linked.length === 1 ? "gasto" : "gastos"}, ${Money.format(
+                        linked.reduce((t, e) => t + e.amount, 0),
+                        Store.state.settings.baseCurrency,
+                      )} en total.`
+                    : "Tu parte va a entrar sola en tus gastos."
+                } Se cambia o se borra junto con el gasto del grupo.</p>`
+              : myExpense
+                ? html`<p class="small muted section">Anotaste tu parte a mano. Con «Pasar a automático», cada gasto del grupo suma tu parte por separado y se actualiza solo.</p>`
+                : html`<p class="small muted section">Tu parte de este grupo no entra en tus gastos. Para sumarla, prendé «Sumar mi parte a mis gastos» en Editar: entran todos los gastos del grupo, con su fecha.</p>`
+          }
           <div class="btn-row section">
             <button type="button" class="btn btn--primary" data-action="share-shared" data-id="${ev.id}"${attrs({ disabled: !ev.items.length })}>Mandar al grupo</button>
             ${
-              myExpense
-                ? html`<button type="button" class="btn" data-action="edit-expense" data-id="${myExpense.id}">Ver mi gasto</button>`
-                : html`<button type="button" class="btn" data-action="shared-mine" data-id="${ev.id}"${attrs({ disabled: myShare < 0.5 })}>Anotar mi parte (${Money.format(myShare, ev.currency)})</button>`
+              ev.personal === "auto"
+                ? ""
+                : myExpense
+                  ? html`<button type="button" class="btn" data-action="edit-expense" data-id="${myExpense.id}">Ver mi gasto</button>
+                    <button type="button" class="btn" data-action="shared-auto" data-id="${ev.id}">Pasar a automático</button>`
+                  : html`<button type="button" class="btn" data-action="shared-mine" data-id="${ev.id}"${attrs({ disabled: myShare < 0.5 })}>Anotar mi parte (${Money.format(myShare, ev.currency)})</button>`
             }
             ${multi && html`<button type="button" class="btn" data-action="shared-convert" data-id="${ev.id}"${attrs({ disabled: settled })}>Pasar todo a una moneda</button>`}
             ${ev.items.length > 0 && html`<button type="button" class="btn" data-action="shared-pay" data-id="${ev.id}">Registrar un pago</button>`}
@@ -169,6 +229,7 @@ export const CompartidosViews = {
           </div>
         </section>
       </div>
+      ${ev.cloud && CompartidosViews.groupAccounts(ev, me, owner)}
       ${
         ev.payments.length > 0 &&
         html`<section class="card section">
@@ -189,7 +250,10 @@ export const CompartidosViews = {
             }</span>
           </span>
           ${p.kind !== "convert" && html`<span class="item__end"><span class="item__amount">${Money.format(p.amount, p.currency)}</span></span>`}
-          <button type="button" class="btn btn--compact btn--ghost" data-action="remove-shared-payment" data-id="${p.id}" data-event="${ev.id}" aria-label="Sacar este pago">Sacar</button>
+          ${
+            Shared.canEdit(ev, p) &&
+            html`<button type="button" class="btn btn--compact btn--ghost" data-action="remove-shared-payment" data-id="${p.id}" data-event="${ev.id}" aria-label="Sacar este pago">Sacar</button>`
+          }
         </li>`,
           )}</ul>
       </section>`
