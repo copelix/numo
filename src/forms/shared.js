@@ -62,7 +62,6 @@ export const SharedForms = {
         ${Field.input({ label: "Nombre", name: "name", value: existing?.name ?? "", required: true, maxlength: 60, placeholder: "Asado del sábado, viaje a Mendoza…", autocomplete: "off", full: true })}
         ${Field.input({ label: "Fecha", name: "date", type: "date", value: existing?.date ?? Dates.today(), required: true })}
         ${Field.select({ label: "Moneda del grupo", name: "currency", value: existing?.currency ?? st.settings.baseCurrency, options: currencyOptions() })}
-        ${Field.select({ label: "Dólar para convertir pesos", name: "dolar", value: existing?.dolar ?? "bolsa", options: Object.entries(FX.DOLAR_TYPES), full: true, hint: "Se usa para los gastos en otra moneda que cargues desde ahora. Los que ya están no cambian." })}
         ${
           existing
             ? existing.members.map((m, i) =>
@@ -127,7 +126,7 @@ export const SharedForms = {
             name: data.name.trim(),
             date: data.date,
             currency: data.currency,
-            dolar: data.dolar,
+            dolar: existing?.dolar ?? "bolsa",
             members,
             categoryId: data.categoryId,
             // Si ya anotaste tu parte a mano, se queda apagado hasta "Pasar a automático"
@@ -153,7 +152,7 @@ export const SharedForms = {
   },
 
   /**
-   * Un gasto dentro de una cuenta compartida: moneda y cotización, quién pagó (uno o varios),
+   * Un gasto dentro de una cuenta compartida: monto y moneda (queda en su moneda, sin convertir), quién pagó (uno o varios),
    * cómo se divide (iguales, montos, porcentajes o partes) y propina e impuestos en %.
    */
   sharedItem(eventId, itemId) {
@@ -186,10 +185,6 @@ export const SharedForms = {
         ${Field.input({ label: "Qué se pagó", name: "description", value: it.description, required: true, maxlength: 60, placeholder: "Carne, bebidas, nafta…", autocomplete: "off", full: true })}
         ${Field.number({ label: "Monto (consumo)", name: "amount", value: it.amount, required: true, min: "0.01" })}
         ${Field.select({ label: "Moneda", name: "currency", value: it.currency, options: currencyOptions() })}
-        <div class="field--full form-grid shared-rate" data-rate hidden>
-          ${Field.number({ label: "Cotización", name: "rate", value: existing?.rate && existing.currency !== ev.currency ? existing.rate : "", min: "0.000001", hint: " " })}
-          <p class="hint-line" data-rate-status aria-live="polite"></p>
-        </div>
         ${Field.input({ label: "Fecha", name: "date", type: "date", value: it.date, required: true, max: today })}
         <details class="field--full more"${attrs({ open: Boolean(it.tip || it.tax) })}>
           <summary>Propina e impuestos</summary>
@@ -230,7 +225,6 @@ export const SharedForms = {
       </div>`,
       focus: existing ? null : 'input[name="description"]',
       onReady: form => {
-        this.wireRate(form, ev, existing);
         this.wireSplit(form, ev);
       },
       onDelete:
@@ -248,16 +242,16 @@ export const SharedForms = {
           $("[data-item-error]", form).textContent = error;
           return false;
         }
+        // El gasto queda en su moneda: no se convierte a la del grupo (los saldos se llevan por moneda)
         const other = data.currency !== ev.currency;
-        const rateInfo = form._rate ?? {};
         const values = {
           description: data.description.trim(),
           date: [data.date, today].sort()[0], // nunca después de hoy
           amount: draft.amount,
           currency: data.currency,
-          rate: other ? toNumber(data.rate) : 1,
-          rateSource: other ? (rateInfo.manual ? "Manual" : rateInfo.source || "Manual") : "",
-          rateDate: other ? (rateInfo.manual ? data.date : rateInfo.date || data.date) : "",
+          rate: other ? 0 : 1,
+          rateSource: "",
+          rateDate: "",
           payers: draft.payers,
           split: draft.split,
           tip: draft.tip,
@@ -376,84 +370,6 @@ export const SharedForms = {
     form.addEventListener("input", update);
     form.addEventListener("change", update);
     update();
-  },
-
-  /**
-   * Cotización del gasto: aparece si la moneda no es la del grupo, se busca sola para la fecha
-   * (ArgentinaDatos o Frankfurter) y se puede escribir a mano, que pisa la automática.
-   * Lo elegido queda en form._rate = { source, date, manual }.
-   */
-  wireRate(form, ev, existing) {
-    const block = $("[data-rate]", form);
-    const status = $("[data-rate-status]", form);
-    const rate = $('input[name="rate"]', form);
-    const currency = $('select[name="currency"]', form);
-    const date = $('input[name="date"]', form);
-    const amount = $('input[name="amount"]', form);
-    const label = $("[data-rate] .field > span", form);
-    const hint = $("[data-rate] .field__hint", form);
-    const keepStored = existing && existing.currency !== ev.currency;
-    form._rate = keepStored
-      ? { source: existing.rateSource, date: existing.rateDate, manual: existing.rateSource === "Manual" }
-      : { manual: false };
-    let asked = 0;
-    let first = true;
-    const showConverted = () => {
-      const r = toNumber(rate.value);
-      const a = toNumber(amount.value);
-      hint.textContent =
-        r > 0 && a > 0 ? `${Money.format(a, currency.value)} ≈ ${Money.format(a * r, ev.currency)}` : " ";
-    };
-    const lookup = async () => {
-      const other = currency.value !== ev.currency;
-      block.hidden = !other;
-      rate.required = other;
-      label.textContent = `1 ${currency.value} en ${ev.currency}`;
-      showConverted();
-      if (!other) return;
-      // Al abrir un gasto ya cargado se muestra lo guardado; solo se busca de nuevo si cambia la moneda o la fecha
-      if (first && keepStored) {
-        first = false;
-        status.textContent = form._rate.manual
-          ? "La escribiste vos."
-          : `${form._rate.source} del ${dmy(form._rate.date || existing.date)}. Guardada con el gasto.`;
-        return;
-      }
-      first = false;
-      if (form._rate.manual && rate.value) return;
-      const ticket = ++asked;
-      status.textContent = "Buscando la cotización…";
-      const quote = await FX.quote(currency.value, ev.currency, date.value || Dates.today(), { dolar: ev.dolar });
-      if (ticket !== asked) return; // ya cambió la moneda o la fecha
-      if (!quote) {
-        form._rate = { manual: true };
-        status.textContent = FX.supported(currency.value, ev.currency)
-          ? "No pudimos traer la cotización y no hay una guardada. Escribila a mano."
-          : `No hay cotización automática entre ${currency.value} y ${ev.currency}. Escribila a mano.`;
-        return;
-      }
-      rate.value = numberText(quote.rate);
-      form._rate = { source: quote.source, date: quote.date, manual: false };
-      status.textContent = quote.cached
-        ? `Sin conexión: usamos la última guardada (${quote.source}, ${dmy(quote.date)}). Podés corregirla.`
-        : `${quote.source} del ${dmy(quote.date)}. Podés cambiarla a mano.`;
-      showConverted();
-    };
-    rate.addEventListener("input", () => {
-      form._rate = { manual: true };
-      status.textContent = "La escribiste vos: se usa esta.";
-      showConverted();
-    });
-    amount.addEventListener("input", showConverted);
-    currency.addEventListener("change", () => {
-      form._rate = { manual: false };
-      rate.value = "";
-      lookup();
-    });
-    date.addEventListener("change", () => {
-      if (!form._rate.manual) lookup();
-    });
-    lookup();
   },
 
   /** Datos para pagarle a un miembro: alias de Mercado Pago, usuario de Venmo o Zelle. Solo para copiar. */
@@ -800,10 +716,15 @@ export const SharedForms = {
     const ev = Shared.find(eventId);
     if (!ev) return;
     const share = Shared.myShareInGroupCurrency(ev);
+    const parts = Object.entries(Shared.myShareByCurrency(ev));
     const st = Store.state;
+    const told =
+      parts.length > 1
+        ? `${parts.map(([c, v]) => Money.format(v, c)).join(" y ")} (≈ ${Money.format(share, ev.currency)} con las cotizaciones de Ajustes)`
+        : Money.format(share, ev.currency);
     Modal.open({
       title: "Anotar mi parte",
-      description: `Te tocó ${Money.format(share, ev.currency)} de “${ev.name}”. Se suma a tus gastos con esta categoría y fecha.`,
+      description: `Te tocó ${told} de “${ev.name}”. Se suma a tus gastos con esta categoría y fecha.`,
       submitLabel: "Anotar",
       body: html`<div class="form-grid">
         ${Field.chips({ label: "Categoría", name: "categoryId", value: st.categories.some(c => c.id === "comida") ? "comida" : Finance.defaultCategoryId(), options: st.categories.map(c => [c.id, c.icon, c.name]) })}

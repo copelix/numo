@@ -42,13 +42,28 @@ export const Shared = {
   transfers: ev => Split.transfers(ev),
   isSettled: ev => Split.isSettled(ev),
   currencies: ev => Split.currencies(ev),
-  /** Lo que te toca de todos los gastos, en la moneda del grupo, con la cotización guardada en cada uno. */
+  /**
+   * Lo que te toca de todos los gastos, en la moneda del grupo, para anotarlo en tus gastos.
+   * Los gastos del grupo no se convierten: lo de otra moneda se pasa recién acá, con la cotización
+   * guardada si el gasto es de antes y tenía una, o con las de Ajustes.
+   */
   myShareInGroupCurrency(ev) {
     const me = this.me(ev);
     return ev.items.reduce((t, it) => {
       const mine = Split.shares(it)[me] ?? 0;
-      return t + mine * (it.currency === ev.currency ? 1 : it.rate || 0);
+      if (it.currency === ev.currency) return t + mine;
+      return t + (it.rate > 0 ? mine * it.rate : Money.convert(mine, it.currency, ev.currency));
     }, 0);
+  },
+  /** Lo que te toca de todos los gastos, por moneda y sin convertir: { USD: 40, ARS: 12000 }. */
+  myShareByCurrency(ev) {
+    const me = this.me(ev);
+    const out = {};
+    for (const it of ev.items) {
+      const mine = Split.shares(it)[me] ?? 0;
+      if (mine > 0) out[it.currency] = (out[it.currency] ?? 0) + mine;
+    }
+    return out;
   },
   /** Tu saldo por moneda, solo las que no dan cero: { USD: 40, ARS: -12000 }. */
   myBalances(ev) {
