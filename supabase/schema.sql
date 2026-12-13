@@ -33,15 +33,33 @@ revoke all on public.numo_docs from anon;
 grant select, insert, update, delete on public.numo_docs to authenticated;
 
 -- "Borrar mi cuenta y mis datos": borra la cuenta de quien la llama (y sus filas, en cascada).
+-- Los grupos compartidos que era dueño pasan a otro miembro: primero a alguien con mail,
+-- y entre ellos al que se sumó antes. Si no queda nadie más en el grupo, el grupo se borra.
 create or replace function public.delete_my_account()
 returns void
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  g uuid;
+  heir uuid;
 begin
   if auth.uid() is null then
     raise exception 'Sin sesión';
+  end if;
+  if to_regclass('public.numo_groups') is not null then
+    for g in select id from public.numo_groups where owner = auth.uid() loop
+      select m.user_id into heir
+        from public.numo_group_members m join auth.users u on u.id = m.user_id
+        where m.group_id = g and m.user_id <> auth.uid()
+        order by coalesce(u.is_anonymous, false), m.joined_at, m.member_id
+        limit 1;
+      if heir is not null then
+        update public.numo_groups set owner = heir, updated_at = now() where id = g;
+        update public.numo_group_members set role = 'owner' where group_id = g and user_id = heir;
+      end if;
+    end loop;
   end if;
   delete from auth.users where id = auth.uid();
 end;

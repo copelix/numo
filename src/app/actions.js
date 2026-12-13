@@ -205,7 +205,7 @@ export const Actions = {
     const ok = await Modal.confirm({
       title: "Borrar tu cuenta",
       message:
-        "Se borran tu cuenta y todos tus datos guardados en ella, para siempre. Si querés, antes bajá una copia en Más → Tus datos.",
+        "Se borran tu cuenta y todos tus datos guardados en ella, para siempre. Los grupos compartidos que armaste pasan a otra persona del grupo. Si querés, antes bajá una copia en Más → Tus datos.",
       confirmLabel: "Borrar para siempre",
       danger: true,
     });
