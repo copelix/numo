@@ -120,3 +120,245 @@ test("trae el dólar solo, respeta la política de seguridad y se puede cambiar 
   await expect(page.locator("#rate-ARS")).toBeEnabled();
   expect(errors).toEqual([]);
 });
+
+test("compartir un grupo: los miembros lo ven, cada uno edita lo suyo y los cambios llegan a los demás", async ({
+  browser,
+}) => {
+  const supabase = fakeSupabase();
+  const a = await browser.newContext();
+  const b = await browser.newContext();
+  const { page: owner, errors } = await open(a, supabase);
+  await app(owner, n => n.Store.commit(s => n.Demo.remove(s)));
+  await signUp(owner, "duenio@ejemplo.com", "clave-segura-1");
+  await expect.poll(() => app(owner, n => `${n.Sync.provider}/${n.Sync.status}`)).toBe("numo/synced");
+
+  // Un grupo local con un gasto, que el dueño comparte
+  await app(owner, n => {
+    n.Store.commit(state => {
+      state.shared.push(
+        n.Schema.sharedEvent({
+          id: "viejo-id",
+          name: "Viaje a Córdoba",
+          currency: "ARS",
+          personal: "auto",
+          members: [
+            { id: "m1", name: "Mateo" },
+            { id: "m2", name: "Ana" },
+          ],
+          items: [
+            {
+              id: "i1",
+              description: "Nafta",
+              amount: 40000,
+              payers: [{ m: "m1", amount: 40000 }],
+              split: { mode: "equal", among: ["m1", "m2"] },
+            },
+          ],
+          payments: [],
+        }),
+      );
+      n.Finance.settle();
+    });
+    n.UIState.sharedId = "viejo-id";
+    n.Router.go("compartido");
+  });
+  await owner.getByRole("button", { name: "Compartir" }).click();
+  await owner.locator("#modal").getByRole("button", { name: "Compartir" }).click();
+  await expect(owner.locator(".toast")).toContainText("mandá el link para invitar");
+  await expect(owner.locator("[data-invite-link]")).toHaveValue(/#\/unirse\//);
+  await owner.locator("#modal").getByRole("button", { name: "Listo" }).click();
+  expect(supabase.db.groups.size).toBe(1);
+  const groupId = [...supabase.db.groups.keys()][0];
+  expect(groupId).toMatch(/^[0-9a-f-]{36}$/);
+  expect([...supabase.db.entries.values()].map(e => e.id)).toEqual(["i1"]);
+  // En el documento "core" del dueño queda solo lo suyo del grupo, no los gastos
+  await expect
+    .poll(() => JSON.stringify([...supabase.db.rows].filter(([k]) => k.endsWith("|core")).map(([, v]) => v.shared)))
+    .toContain('"shared":true');
+  const ownerId = supabase.db.users.get("duenio@ejemplo.com").id;
+  const stub = supabase.db.rows.get(`${ownerId}|core`).shared.find(g => g.id === groupId);
+  expect(stub).toEqual({ id: groupId, shared: true, personal: "auto", categoryId: "comida" });
+
+  // Ana tiene cuenta y es miembro (el link para unirse llega en la parte B)
+  const { page: ana } = await open(b, supabase);
+  await signUp(ana, "ana@ejemplo.com", "clave-segura-2");
+  await expect.poll(() => app(ana, n => n.Sync.status)).toBe("synced");
+  const anaId = supabase.db.users.get("ana@ejemplo.com").id;
+  supabase.db.members.push({
+    group_id: groupId,
+    user_id: anaId,
+    member_id: "m2",
+    role: "guest",
+    joined_at: "2026-12-12T00:00:00Z",
+  });
+  await ana.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect.poll(() => app(ana, n => n.Store.state.shared.some(g => g.name === "Viaje a Córdoba"))).toBe(true);
+
+  await app(
+    ana,
+    (n, id) => {
+      n.UIState.sharedId = id;
+      n.Router.go("compartido");
+    },
+    groupId,
+  );
+  await expect(ana.getByText("te sumaste como Ana")).toBeVisible();
+  await expect(ana.getByRole("button", { name: "Editar" })).toHaveCount(0);
+  // No puede cambiar lo que cargó el dueño
+  await ana.getByRole("button", { name: /Nafta/ }).click();
+  await expect(ana.locator(".toast")).toContainText("Lo cargó otra persona");
+  // Carga lo suyo
+  await ana.locator('[data-action="add-shared-item"]').click();
+  await ana.fill('input[name="description"]', "Asado");
+  await ana.fill('input[name="amount"]', "30000");
+  await ana.locator('.modal button[type="submit"]').click();
+  await expect
+    .poll(() => [...supabase.db.entries.values()].find(e => e.data.description === "Asado")?.created_by)
+    .toBe(anaId);
+
+  // Al dueño le llega el gasto de Ana, y su parte entra a sus gastos
+  await owner.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect
+    .poll(() => app(owner, (n, id) => n.Store.state.shared.find(g => g.id === id)?.items.length, groupId))
+    .toBe(2);
+  await expect
+    .poll(() =>
+      app(owner, n =>
+        n.Store.state.expenses
+          .filter(e => e.shared)
+          .map(e => e.amount)
+          .sort(),
+      ),
+    )
+    .toEqual([15000, 20000]);
+  expect(errors).toEqual([]);
+  await a.close();
+  await b.close();
+});
+
+test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y el dueño puede sacarte", async ({
+  browser,
+}) => {
+  const supabase = fakeSupabase();
+  const a = await browser.newContext();
+  const b = await browser.newContext();
+  const { page: owner, errors } = await open(a, supabase);
+  await app(owner, n => n.Store.commit(s => n.Demo.remove(s)));
+  await signUp(owner, "duenio@ejemplo.com", "clave-segura-1");
+  await expect.poll(() => app(owner, n => n.Sync.status)).toBe("synced");
+  await app(owner, n => {
+    n.Store.commit(state => {
+      state.shared.push(
+        n.Schema.sharedEvent({
+          id: "33333333-3333-3333-3333-333333333333",
+          name: "Asado",
+          currency: "ARS",
+          personal: "auto",
+          members: [
+            { id: "m1", name: "Mateo" },
+            { id: "m2", name: "Ana" },
+          ],
+          items: [
+            {
+              id: "i1",
+              description: "Carne",
+              amount: 40000,
+              payers: [{ m: "m1", amount: 40000 }],
+              split: { mode: "equal", among: ["m1", "m2"] },
+            },
+          ],
+          payments: [],
+        }),
+      );
+    });
+    n.UIState.sharedId = "33333333-3333-3333-3333-333333333333";
+    n.Router.go("compartido");
+  });
+  // Al compartir se abre el link para invitar
+  await owner.getByRole("button", { name: "Compartir" }).click();
+  await owner.locator("#modal").getByRole("button", { name: "Compartir" }).click();
+  const linkBox = owner.locator("[data-invite-link]");
+  await expect(linkBox).toBeVisible();
+  await expect(owner.locator("#modal")).toContainText("sirve para hasta 2 personas");
+  const link = await linkBox.inputValue();
+  expect(link).toMatch(/#\/unirse\/[A-Za-z0-9]{20,}$/);
+  await owner.locator("#modal").getByRole("button", { name: "Listo" }).click();
+
+  // Ana abre el link en su celular, entra sin cuenta y elige quién es
+  const ana = await b.newPage();
+  await watchErrors(ana);
+  await supabase.attach(b);
+  await ana.goto(link.replace(/^https?:\/\/[^/]+/, ""));
+  const modal = ana.locator("#modal");
+  await expect(modal).toContainText("Te invitaron a un grupo de Numo");
+  expect(await ana.evaluate(() => location.hash)).toBe("");
+  await modal.getByRole("button", { name: "Entrar sin cuenta" }).click();
+  await expect(modal).toContainText("Sumarte a “Asado”");
+  await expect(modal.getByLabel("Mateo")).toHaveCount(0); // ya tiene cuenta: no se puede elegir
+  await modal.getByLabel("Ana").check();
+  await modal.getByRole("button", { name: "Sumarme" }).click();
+  await expect(ana.getByText("te sumaste como Ana")).toBeVisible();
+  await expect(ana.getByRole("button", { name: /Carne/ })).toBeVisible();
+  expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(true);
+
+  // Ana carga sus datos para que le paguen
+  await ana.getByRole("button", { name: "Mis datos para pagar" }).click();
+  await ana.fill('input[name="mp"]', "ana.mp");
+  await ana.locator('.modal button[type="submit"]').click();
+  await expect
+    .poll(() => supabase.db.groups.get("33333333-3333-3333-3333-333333333333").data.members[1].pay)
+    .toEqual({ mp: "ana.mp" });
+
+  // El link ya no sirve para alguien más (máximo: tantas personas como miembros, y Mateo era el dueño)
+  expect(supabase.db.invites.at(-1).uses).toBe(1);
+
+  // Ana guarda un mail para no perder el acceso
+  await app(ana, n => n.Router.go("cuenta"));
+  await ana.getByRole("button", { name: "Guardar con un mail" }).click();
+  await ana.fill('input[name="email"]', "ana@ejemplo.com");
+  await ana.fill('input[name="password"]', "clave-segura-2");
+  // Si Supabase pidiera confirmar el mail, se avisa y la cuenta sigue como estaba
+  supabase.db.confirmEmail = true;
+  await ana.locator('.modal button[type="submit"]').click();
+  await expect(ana.locator("[data-auth-error]")).toContainText("confirmar el mail");
+  expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(true);
+  supabase.db.confirmEmail = false;
+  await ana.locator('.modal button[type="submit"]').click();
+  await expect(ana.locator(".toast")).toContainText("ana@ejemplo.com");
+  expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(false);
+
+  // El dueño ve que Ana se sumó y la saca
+  await owner.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect(owner.getByText(/Se sumó el/)).toBeVisible();
+  await owner.getByRole("button", { name: "Sacar a Ana del grupo" }).click();
+  await owner.locator("#modal").getByRole("button", { name: "Sacar" }).click();
+  await expect(owner.getByText("Todavía no se sumó")).toBeVisible();
+  // A Ana le desaparece el grupo
+  await ana.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect
+    .poll(() => app(ana, n => n.Store.state.shared.some(g => g.id === "33333333-3333-3333-3333-333333333333")))
+    .toBe(false);
+  expect(errors).toEqual([]);
+  await a.close();
+  await b.close();
+});
+
+test("un link vencido o sin ingreso anónimo explica qué pasa", async ({ browser }) => {
+  const supabase = fakeSupabase();
+  supabase.db.anonymous = false;
+  const b = await browser.newContext();
+  await supabase.attach(b);
+  const page = await b.newPage();
+  await watchErrors(page);
+  await page.goto("/#/unirse/abcdefghijklmnopqrstuvwxyz0123456789");
+  await page.locator("#modal").getByRole("button", { name: "Entrar sin cuenta" }).click();
+  await expect(page.locator(".toast")).toContainText("necesitás una cuenta de Numo");
+  // Con la app ya abierta (solo cambia la dirección), y un link que no existe
+  supabase.db.anonymous = true;
+  await page.evaluate(() => {
+    location.hash = "#/unirse/zyxwvutsrqponmlkjihgfedcba9876543210";
+  });
+  await page.locator("#modal").getByRole("button", { name: "Entrar sin cuenta" }).click();
+  await expect(page.locator("#modal")).toContainText("Este link no existe o lo cancelaron");
+  await b.close();
+});

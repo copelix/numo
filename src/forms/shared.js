@@ -1,3 +1,4 @@
+import { App } from "../app/app.js";
 import { Router } from "../app/router.js";
 import { UIState } from "../app/state.js";
 import { Finance } from "../core/finance.js";
@@ -5,13 +6,26 @@ import { FX } from "../core/fx.js";
 import { Money } from "../core/money.js";
 import { Schema } from "../core/schema.js";
 import { Shared } from "../core/shared.js";
-import { conversionRecord, convertedBalances, transfersIn } from "../core/split.js";
+import { SharedPersonal } from "../core/shared-personal.js";
+import * as Split from "../core/split.js";
+import {
+  checkPayers,
+  checkSplit,
+  conversionRecord,
+  convertedBalances,
+  itemTotal,
+  SPLIT_MODES,
+  transfersIn,
+} from "../core/split.js";
 import { Store } from "../core/store.js";
+import { Cloud } from "../sync/cloud.js";
+import { SharedCloud } from "../sync/shared-cloud.js";
+import { Sync } from "../sync/sync.js";
 import { Forms } from "./index.js";
 import { Dates } from "../lib/dates.js";
 import { attrs, html } from "../lib/html.js";
 import { $, $$, numberText, toNumber, uid } from "../lib/utils.js";
-import { currencyOptions, Field } from "../ui/fields.js";
+import { categoryOptions, currencyOptions, Field } from "../ui/fields.js";
 import { Modal } from "../ui/modal.js";
 import { Toast } from "../ui/toast.js";
 
@@ -26,6 +40,10 @@ export const SharedForms = {
     const st = Store.state;
     const existing = id ? Shared.find(id) : null;
     if (id && !existing) return;
+    if (existing && !Shared.isOwner(existing)) {
+      Toast.show("Solo el dueño cambia los datos del grupo.");
+      return;
+    }
     // A quién no se puede sacar: tiene gastos o pagos
     const used = new Set(
       existing
@@ -67,6 +85,9 @@ export const SharedForms = {
                 autocomplete: "off",
               })
         }
+        ${Field.checkbox({ label: "Sumar mi parte a mis gastos (entra sola en estadísticas y presupuestos)", name: "personal", checked: existing ? existing.personal === "auto" : true, disabled: Boolean(existing?.expenseId && existing.personal !== "auto") })}
+        ${existing?.expenseId && existing.personal !== "auto" && html`<p class="hint-line field--full">Anotaste tu parte a mano. Para que entre sola, usá «Pasar a automático» en el grupo.</p>`}
+        ${Field.select({ label: "Categoría de mi parte", name: "categoryId", value: existing?.categoryId ?? (st.categories.some(c => c.id === "comida") ? "comida" : Finance.defaultCategoryId()), options: categoryOptions(), full: true })}
         ${Field.input({ label: existing ? "Sumar personas" : "Con quién", name: "more", maxlength: 400, placeholder: "Pitote, Garu, Baren", autocomplete: "off", full: true, required: !existing, hint: "Separá los nombres con comas." })}
       </div>`,
       focus: existing ? null : 'input[name="name"]',
@@ -76,6 +97,7 @@ export const SharedForms = {
         (() => {
           Store.commitWithUndo(`Eliminaste “${existing.name}”.`, state => {
             state.shared = state.shared.filter(x => x.id !== id);
+            SharedPersonal.sync(state); // se van también tus gastos vinculados
           });
           Router.go("compartidos");
         }),
@@ -107,6 +129,10 @@ export const SharedForms = {
             currency: data.currency,
             dolar: data.dolar,
             members,
+            categoryId: data.categoryId,
+            // Si ya anotaste tu parte a mano, se queda apagado hasta "Pasar a automático"
+            personal:
+              existing?.expenseId && existing.personal !== "auto" ? "off" : data.personal === "on" ? "auto" : "off",
           };
           if (existing) {
             const target = state.shared.find(x => x.id === id);
@@ -117,6 +143,7 @@ export const SharedForms = {
           } else {
             state.shared.push(Schema.sharedEvent({ id: newId, ...values, items: [], payments: [] }));
           }
+          SharedPersonal.sync(state);
         });
         UIState.sharedId = newId;
         if (Router.current() !== "compartido") Router.go("compartido");
@@ -125,12 +152,19 @@ export const SharedForms = {
     });
   },
 
-  /** Un gasto dentro de una cuenta compartida, en la moneda que sea, con su cotización. */
+  /**
+   * Un gasto dentro de una cuenta compartida: moneda y cotización, quién pagó (uno o varios),
+   * cómo se divide (iguales, montos, porcentajes o partes) y propina e impuestos en %.
+   */
   sharedItem(eventId, itemId) {
     const ev = Shared.find(eventId);
     if (!ev) return;
     const existing = itemId ? ev.items.find(it => it.id === itemId) : null;
     if (itemId && !existing) return;
+    if (existing && !Shared.canEdit(ev, existing)) {
+      Toast.show("Lo cargó otra persona: solo lo puede cambiar ella o el dueño del grupo.");
+      return;
+    }
     const me = Shared.me(ev);
     const it = existing ?? {
       description: "",
@@ -141,65 +175,207 @@ export const SharedForms = {
       split: { mode: "equal", among: ev.members.map(m => m.id) },
     };
     const today = Dates.today();
+    const mode = it.split.mode ?? "equal";
+    const several = it.payers.length > 1;
+    const value = m => it.split.values?.[m] ?? (mode === "shares" ? 1 : "");
+    const included = m => (mode === "equal" ? it.split.among.includes(m) : m in (it.split.values ?? {}));
+    const paidBy = m => it.payers.find(p => p.m === m)?.amount ?? "";
     Modal.open({
       title: existing ? "Editar gasto" : `Agregar a “${ev.name}”`,
       body: html`<div class="form-grid">
         ${Field.input({ label: "Qué se pagó", name: "description", value: it.description, required: true, maxlength: 60, placeholder: "Carne, bebidas, nafta…", autocomplete: "off", full: true })}
-        ${Field.number({ label: "Monto", name: "amount", value: it.amount, required: true, min: "0.01" })}
+        ${Field.number({ label: "Monto (consumo)", name: "amount", value: it.amount, required: true, min: "0.01" })}
         ${Field.select({ label: "Moneda", name: "currency", value: it.currency, options: currencyOptions() })}
         <div class="field--full form-grid shared-rate" data-rate hidden>
           ${Field.number({ label: "Cotización", name: "rate", value: existing?.rate && existing.currency !== ev.currency ? existing.rate : "", min: "0.000001", hint: " " })}
           <p class="hint-line" data-rate-status aria-live="polite"></p>
         </div>
         ${Field.input({ label: "Fecha", name: "date", type: "date", value: it.date, required: true, max: today })}
-        ${Field.select({ label: "Lo pagó", name: "paidBy", value: it.payers[0].m, options: ev.members.map(m => [m.id, m.id === me ? `${m.name} (vos)` : m.name]) })}
-        <fieldset class="field field--full" style="border:0;padding:0;margin:0"><legend style="margin-bottom:6px">Se divide entre</legend>
-          <div class="check-list">${ev.members.map(m => html`<label class="check"><input type="checkbox" name="among-${m.id}"${attrs({ checked: it.split.among.includes(m.id) })}><span>${m.name}</span></label>`)}</div>
+        <details class="field--full more"${attrs({ open: Boolean(it.tip || it.tax) })}>
+          <summary>Propina e impuestos</summary>
+          <div class="form-grid">
+            ${Field.number({ label: "Propina (%)", name: "tip", value: it.tip ?? "", min: "0", placeholder: "0" })}
+            ${Field.number({ label: "Impuestos / tax (%)", name: "tax", value: it.tax ?? "", min: "0", placeholder: "0" })}
+            <p class="hint-line field--full">Se suman al consumo y se reparten en proporción a lo que le toca a cada uno.</p>
+          </div>
+        </details>
+
+        <fieldset class="field field--full split-box"><legend>Quién pagó</legend>
+          <div data-payer-one${attrs({ hidden: several })}>
+            ${Field.select({ label: "Lo pagó", name: "paidBy", value: it.payers[0].m, options: ev.members.map(m => [m.id, m.id === me ? `${m.name} (vos)` : m.name]), full: true })}
+          </div>
+          <div class="split-rows" data-payer-many${attrs({ hidden: !several })}>${ev.members.map(
+            m =>
+              html`<label class="split-row"><span>${m.name}</span><input class="input" name="paid-${m.id}" inputmode="decimal" autocomplete="off" placeholder="0" value="${several ? numberText(paidBy(m.id)) : ""}" aria-label="Lo que puso ${m.name}"></label>`,
+          )}</div>
+          <button type="button" class="btn btn--compact btn--ghost" data-toggle-payers>${several ? "Pagó una sola persona" : "Pagaron varios"}</button>
+          <p class="hint-line" data-payer-status aria-live="polite"></p>
+        </fieldset>
+
+        <fieldset class="field field--full split-box"><legend>Cómo se divide</legend>
+          <div class="choice" role="radiogroup" aria-label="Cómo se divide">${Object.entries(SPLIT_MODES).map(
+            ([k, label]) =>
+              html`<label class="choice__opt"><input type="radio" name="mode" value="${k}"${attrs({ checked: k === mode })}><span>${label}</span></label>`,
+          )}</div>
+          <div class="split-rows">${ev.members.map(
+            m => html`<div class="split-row" data-member="${m.id}">
+              <label class="check"><input type="checkbox" name="in-${m.id}"${attrs({ checked: included(m.id) })}><span>${m.name}</span></label>
+              <input class="input" name="value-${m.id}" inputmode="decimal" autocomplete="off" value="${mode === "equal" ? "" : numberText(value(m.id))}" aria-label="Lo de ${m.name}" data-split-value>
+              <span class="small muted split-row__share" data-share="${m.id}"></span>
+            </div>`,
+          )}</div>
+          <p class="hint-line" data-split-status aria-live="polite"></p>
         </fieldset>
         <p class="form-error field--full" role="alert" data-item-error></p>
       </div>`,
       focus: existing ? null : 'input[name="description"]',
-      onReady: form => this.wireRate(form, ev, existing),
+      onReady: form => {
+        this.wireRate(form, ev, existing);
+        this.wireSplit(form, ev);
+      },
       onDelete:
         existing &&
         (() =>
           Store.commitWithUndo(`Sacaste “${existing.description}”.`, state => {
             const target = state.shared.find(x => x.id === eventId);
             target.items = target.items.filter(x => x.id !== itemId);
+            SharedPersonal.sync(state);
           })),
       onSubmit: (data, form) => {
-        const among = ev.members.map(m => m.id).filter(m => data[`among-${m}`] === "on");
-        if (!among.length) {
-          $("[data-item-error]", form).textContent = "Elegí al menos una persona para dividir.";
+        const draft = this.readItem(form, ev);
+        const error = this.itemError(draft);
+        if (error) {
+          $("[data-item-error]", form).textContent = error;
           return false;
         }
-        const amount = toNumber(data.amount);
         const other = data.currency !== ev.currency;
         const rateInfo = form._rate ?? {};
         const values = {
           description: data.description.trim(),
           date: [data.date, today].sort()[0], // nunca después de hoy
-          amount,
+          amount: draft.amount,
           currency: data.currency,
           rate: other ? toNumber(data.rate) : 1,
           rateSource: other ? (rateInfo.manual ? "Manual" : rateInfo.source || "Manual") : "",
           rateDate: other ? (rateInfo.manual ? data.date : rateInfo.date || data.date) : "",
-          payers: [{ m: data.paidBy, amount }],
-          split: { mode: "equal", among },
+          payers: draft.payers,
+          split: draft.split,
+          tip: draft.tip,
+          tax: draft.tax,
         };
+        if (!values.tip) delete values.tip;
+        if (!values.tax) delete values.tax;
         Store.commit(state => {
           const target = state.shared.find(x => x.id === eventId);
-          if (existing)
-            Object.assign(
-              target.items.find(x => x.id === itemId),
-              values,
-            );
-          else target.items.push({ id: uid(), ...values });
+          if (existing) {
+            const item = target.items.find(x => x.id === itemId);
+            delete item.tip;
+            delete item.tax;
+            Object.assign(item, values);
+          } else target.items.push({ id: uid(), ...values, ...Shared.stamp(ev) });
           delete target.demo;
+          SharedPersonal.sync(state);
         });
         Toast.show(existing ? "Gasto actualizado." : `Agregaste ${values.description}.`);
       },
     });
+  },
+
+  /** Lo que dice el formulario del gasto, como gasto (sin moneda ni cotización). */
+  readItem(form, ev) {
+    const val = name => toNumber($(`input[name="${name}"]`, form)?.value);
+    const amount = Math.round(val("amount") * 100) / 100;
+    const tip = Math.max(0, val("tip"));
+    const tax = Math.max(0, val("tax"));
+    const mode = $('input[name="mode"]:checked', form).value;
+    const ids = ev.members.map(m => m.id).filter(m => $(`input[name="in-${m}"]`, form).checked);
+    const split =
+      mode === "equal"
+        ? { mode, among: ids }
+        : {
+            mode,
+            among: ids,
+            values: Object.fromEntries(ids.map(m => [m, val(`value-${m}`)]).filter(([, v]) => v > 0)),
+          };
+    const several = !$("[data-payer-many]", form).hidden;
+    const item = { amount, tip, tax, split, payers: [] };
+    const total = itemTotal(item);
+    item.payers = several
+      ? ev.members
+          .map(m => ({ m: m.id, amount: Math.round(val(`paid-${m.id}`) * 100) / 100 }))
+          .filter(p => p.amount > 0)
+      : [{ m: $('select[name="paidBy"]', form).value, amount: total }];
+    return item;
+  },
+
+  /** Por qué no se puede guardar el gasto, o "" si está bien. */
+  itemError(item) {
+    if (!(item.amount > 0)) return "Escribí el monto.";
+    const split = checkSplit(item);
+    if (!split.ok) {
+      if (split.unit === "people") return "Elegí al menos una persona para dividir.";
+      const what = split.unit === "pct" ? `${numberText(Math.abs(split.diff))}%` : numberText(Math.abs(split.diff));
+      return split.diff > 0 ? `La división no cierra: faltan ${what}.` : `La división no cierra: sobran ${what}.`;
+    }
+    if (!item.payers.length) return "Escribí cuánto puso cada uno.";
+    const paid = checkPayers(item);
+    if (!paid.ok)
+      return paid.diff > 0
+        ? `Lo que pusieron no llega al total: faltan ${numberText(paid.diff)}.`
+        : `Lo que pusieron pasa el total: sobran ${numberText(-paid.diff)}.`;
+    return "";
+  },
+
+  /** Muestra en vivo cuánto le toca a cada uno, si la división cierra y si lo pagado suma el total. */
+  wireSplit(form, ev) {
+    const many = $("[data-payer-many]", form);
+    const one = $("[data-payer-one]", form);
+    const toggle = $("[data-toggle-payers]", form);
+    const currency = () => $('select[name="currency"]', form).value;
+    const update = () => {
+      const item = this.readItem(form, ev);
+      const mode = item.split.mode;
+      for (const row of $$("[data-member]", form)) {
+        const m = row.dataset.member;
+        const on = $(`input[name="in-${m}"]`, form).checked;
+        const input = $("[data-split-value]", row);
+        input.hidden = mode === "equal";
+        input.disabled = !on;
+        input.placeholder = mode === "percent" ? "%" : mode === "shares" ? "1" : "0";
+        if (mode === "shares" && on && !input.value) input.value = "1";
+      }
+      const shares = item.amount > 0 && checkSplit(item).ok ? Split.shares(item) : {};
+      for (const m of ev.members) {
+        $(`[data-share="${m.id}"]`, form).textContent = shares[m.id] ? Money.format(shares[m.id], currency()) : "";
+      }
+      const split = checkSplit(item);
+      const total = itemTotal(item);
+      $("[data-split-status]", form).textContent = !item.amount
+        ? ""
+        : split.ok
+          ? `Total con propina e impuestos: ${Money.format(total, currency())}.`
+          : split.unit === "people"
+            ? "Elegí al menos una persona."
+            : `${split.diff > 0 ? "Faltan" : "Sobran"} ${split.unit === "pct" ? `${numberText(Math.abs(split.diff))}%` : Money.format(Math.abs(split.diff), currency())}.`;
+      const paid = checkPayers(item);
+      $("[data-payer-status]", form).textContent =
+        many.hidden || !item.amount
+          ? ""
+          : paid.ok
+            ? "Lo que pusieron suma el total."
+            : `${paid.diff > 0 ? "Faltan" : "Sobran"} ${Money.format(Math.abs(paid.diff), currency())} para llegar a ${Money.format(total, currency())}.`;
+      $("[data-item-error]", form).textContent = "";
+    };
+    toggle.addEventListener("click", () => {
+      const toMany = many.hidden;
+      many.hidden = !toMany;
+      one.hidden = toMany;
+      toggle.textContent = toMany ? "Pagó una sola persona" : "Pagaron varios";
+      update();
+    });
+    form.addEventListener("input", update);
+    form.addEventListener("change", update);
+    update();
   },
 
   /**
@@ -280,6 +456,188 @@ export const SharedForms = {
     lookup();
   },
 
+  /** Datos para pagarle a un miembro: alias de Mercado Pago, usuario de Venmo o Zelle. Solo para copiar. */
+  sharedMember(eventId, memberId) {
+    const ev = Shared.find(eventId);
+    const member = ev?.members.find(m => m.id === memberId);
+    if (!member) return;
+    // En un grupo compartido, cada invitado carga solo sus propios datos (el dueño, los de cualquiera)
+    const viaBase = ev.cloud && !Shared.isOwner(ev);
+    if (viaBase && memberId !== Shared.me(ev)) {
+      Toast.show("Cada persona carga sus propios datos para que le paguen.");
+      return;
+    }
+    const pay = member.pay ?? {};
+    Modal.open({
+      title: `Datos para pagarle a ${member.name}`,
+      description: "Se muestran al saldar, con un botón para copiar. Numo no hace pagos.",
+      body: html`<div class="form-grid">
+        ${Field.input({ label: "Alias o CVU de Mercado Pago", name: "mp", value: pay.mp ?? "", maxlength: 60, autocomplete: "off", placeholder: "nombre.apellido.mp", full: true })}
+        ${Field.input({ label: "Usuario de Venmo", name: "venmo", value: pay.venmo ?? "", maxlength: 60, autocomplete: "off", placeholder: "@usuario", full: true })}
+        ${Field.input({ label: "Zelle (mail o teléfono)", name: "zelle", value: pay.zelle ?? "", maxlength: 60, autocomplete: "off", full: true })}
+      </div>`,
+      onSubmit: (data, form) => {
+        const next = {};
+        for (const k of ["mp", "venmo", "zelle"]) if (data[k].trim()) next[k] = data[k].trim().slice(0, 60);
+        const apply = () =>
+          Store.commit(state => {
+            const g = state.shared.find(x => x.id === eventId);
+            const m = g.members.find(x => x.id === memberId);
+            if (Object.keys(next).length) m.pay = next;
+            else delete m.pay;
+            if (viaBase) SharedCloud.markMeta(g); // ya quedó guardado en la base
+          });
+        if (!viaBase) {
+          apply();
+          Toast.show(`Guardaste los datos de ${member.name}.`);
+          return;
+        }
+        // Un invitado no puede cambiar los datos del grupo: lo suyo va por una función de la base
+        const button = $('button[type="submit"]', form.closest("dialog"));
+        button.disabled = true;
+        SharedCloud.setMyPay(eventId, next)
+          .then(() => {
+            Modal.close("submit");
+            apply();
+            Toast.show("Guardaste tus datos para que te paguen.");
+          })
+          .catch(error => {
+            button.disabled = false;
+            Toast.show(SharedCloud.joinMessage(error));
+          });
+        return false;
+      },
+    });
+  },
+
+  /** Registrar un pago, completo o parcial. Viene armado desde "quién le paga a quién". */
+  sharedPayment(eventId, prefill = {}) {
+    const ev = Shared.find(eventId);
+    if (!ev) return;
+    const me = Shared.me(ev);
+    const people = ev.members.map(m => [m.id, m.id === me ? `${m.name} (vos)` : m.name]);
+    const currencies = [...new Set([ev.currency, ...Shared.currencies(ev)])].map(c => [c, c]);
+    const from = prefill.from ?? me;
+    const to = prefill.to ?? ev.members.find(m => m.id !== from).id;
+    Modal.open({
+      title: "Registrar un pago",
+      description: "Anotá lo que alguien le pasó a otro, completo o una parte. Numo no hace pagos.",
+      submitLabel: "Registrar",
+      body: html`<div class="form-grid">
+        ${Field.select({ label: "Pagó", name: "from", value: from, options: people })}
+        ${Field.select({ label: "Le pagó a", name: "to", value: to, options: people })}
+        ${Field.number({ label: "Monto", name: "amount", value: prefill.amount ?? "", required: true, min: "0.01" })}
+        ${Field.select({ label: "Moneda", name: "currency", value: prefill.currency ?? ev.currency, options: currencies })}
+        ${Field.input({ label: "Fecha", name: "date", type: "date", value: Dates.today(), required: true, max: Dates.today() })}
+        ${Field.input({ label: "Nota", name: "note", maxlength: 80, autocomplete: "off", placeholder: "Transferencia, efectivo…" })}
+        <div class="field--full" data-pay-details aria-live="polite"></div>
+        <p class="form-error field--full" role="alert" data-pay-error></p>
+      </div>`,
+      onReady: form => {
+        const toSelect = $('select[name="to"]', form);
+        const show = () => {
+          const m = ev.members.find(x => x.id === toSelect.value);
+          const details = Shared.payDetailsHTML(m);
+          $("[data-pay-details]", form).innerHTML = String(
+            details ? html`<span class="small muted">Datos de ${m.name}</span>${details}` : "",
+          );
+        };
+        toSelect.addEventListener("change", show);
+        show();
+      },
+      onSubmit: (data, form) => {
+        if (data.from === data.to) {
+          $("[data-pay-error]", form).textContent = "Elegí dos personas distintas.";
+          return false;
+        }
+        const payment = {
+          id: uid(),
+          date: data.date,
+          from: data.from,
+          to: data.to,
+          amount: Math.round(toNumber(data.amount) * 100) / 100,
+          currency: data.currency,
+          note: data.note.trim().slice(0, 80),
+        };
+        Store.commitWithUndo(
+          `Registraste que ${Shared.name(ev, payment.from)} le pagó ${Money.format(payment.amount, payment.currency)} a ${Shared.name(ev, payment.to)}.`,
+          state => {
+            state.shared.find(x => x.id === eventId).payments.push({ ...payment, ...Shared.stamp(ev) });
+          },
+        );
+      },
+    });
+  },
+
+  /**
+   * "Compartir": pasa el grupo a tu cuenta de Numo para que otras personas puedan sumarse.
+   * Necesita cuenta en la web (no anda dentro de Claude). Vos quedás como dueño.
+   */
+  async shareGroup(eventId) {
+    const ev = Shared.find(eventId);
+    if (!ev || ev.cloud) return;
+    if (ev.demo) return Toast.show("Es un grupo de ejemplo: creá uno tuyo para compartirlo.");
+    if (typeof window.claude?.use === "function")
+      return Toast.show("Compartir grupos se puede desde la web de Numo, no dentro de Claude.");
+    if (Sync.provider !== "numo") {
+      const go = await Modal.confirm({
+        title: "Para compartir, entrá a tu cuenta",
+        message:
+          "Los grupos compartidos se guardan en tu cuenta de Numo, así las otras personas los ven. Creá una cuenta gratis o entrá a la tuya.",
+        confirmLabel: "Crear cuenta o entrar",
+      });
+      if (go) Forms.auth("signup");
+      return;
+    }
+    const ok = await Modal.confirm({
+      title: `Compartir “${ev.name}”`,
+      message:
+        "El grupo pasa a tu cuenta para que otras personas puedan sumarse con un link. Vos quedás como dueño: cambiás los datos del grupo y podés borrar cualquier cosa. Cada invitado edita solo lo que cargó.",
+      confirmLabel: "Compartir",
+    });
+    if (!ok) return;
+    const me = Shared.me(ev);
+    // En la base el grupo necesita un id con formato UUID; los grupos viejos pueden tener otro
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ev.id);
+    const id = isUuid ? ev.id : crypto.randomUUID();
+    const owner = Cloud.userId;
+    const draft = {
+      ...ev,
+      id,
+      items: ev.items.map(it => ({ ...it, by: owner })),
+      payments: ev.payments.map(p => ({ ...p, by: owner })),
+    };
+    try {
+      await SharedCloud.share(draft, me);
+    } catch (error) {
+      console.error(error);
+      Toast.show(
+        error?.code === "unavailable"
+          ? "Sin conexión: probá de nuevo en un rato."
+          : "No se pudo compartir. Probá de nuevo en un rato.",
+      );
+      return;
+    }
+    Store.commit(state => {
+      const target = state.shared.find(x => x.id === eventId);
+      Object.assign(target, {
+        id,
+        items: draft.items,
+        payments: draft.payments,
+        cloud: {
+          role: "owner",
+          me,
+          accounts: [{ member: me, role: "owner", user: owner, joined: new Date().toISOString() }],
+        },
+      });
+      SharedPersonal.sync(state); // si cambió el id, los gastos vinculados se renuevan
+    });
+    UIState.sharedId = id;
+    App.render();
+    Toast.show("Listo: el grupo está en tu cuenta. Ahora mandá el link para invitar.");
+    Forms.sharedInvite(id);
+  },
+
   /** "Marcar saldado": registra los pagos que faltan, moneda por moneda. */
   settleShared(eventId) {
     const ev = Shared.find(eventId);
@@ -297,12 +655,24 @@ export const SharedForms = {
           amount: t.amount,
           currency: t.currency,
           note: "Saldado",
+          ...Shared.stamp(ev),
         });
     });
   },
 
   /** Saca un pago o un pase de moneda del historial. */
   removeSharedPayment(eventId, paymentId) {
+    const ev = Shared.find(eventId);
+    if (
+      ev &&
+      !Shared.canEdit(
+        ev,
+        ev.payments.find(p => p.id === paymentId),
+      )
+    ) {
+      Toast.show("Lo registró otra persona: solo lo puede sacar ella o el dueño del grupo.");
+      return;
+    }
     Store.commitWithUndo("Sacaste el pago.", state => {
       const target = state.shared.find(x => x.id === eventId);
       target.payments = target.payments.filter(p => p.id !== paymentId);
@@ -384,7 +754,7 @@ export const SharedForms = {
         const plan = transfersIn(convertedBalances(ev, data.target, r, rows), data.target);
         Store.commitWithUndo(`Saldaron todo en ${data.target}.`, state => {
           const target = state.shared.find(x => x.id === eventId);
-          if (conversion.moves.length) target.payments.push(conversion);
+          if (conversion.moves.length) target.payments.push({ ...conversion, ...Shared.stamp(ev) });
           for (const t of plan)
             target.payments.push({
               id: uid(),
@@ -394,9 +764,34 @@ export const SharedForms = {
               amount: t.amount,
               currency: t.currency,
               note: `Saldado en ${data.target}`,
+              ...Shared.stamp(ev),
             });
         });
       },
+    });
+  },
+
+  /**
+   * "Pasar a automático": borra el gasto de "mi parte" anotado a mano y lo reemplaza por los
+   * vinculados, uno por cada gasto del grupo donde tenés parte. Se puede deshacer.
+   */
+  async sharedAuto(eventId) {
+    const ev = Shared.find(eventId);
+    if (!ev) return;
+    const manual = ev.expenseId && Store.state.expenses.find(e => e.id === ev.expenseId);
+    const count = ev.items.filter(it => (Split.shares(it)[Shared.me(ev)] ?? 0) > 0).length;
+    const ok = await Modal.confirm({
+      title: "Pasar a automático",
+      message: `${manual ? `Se borra el gasto que anotaste a mano (“${manual.description}”, ${Money.format(manual.amount, manual.currency)}) y tu parte` : "Tu parte"} se reemplaza por ${count} ${count === 1 ? "gasto vinculado" : "gastos vinculados"}, uno por cada gasto del grupo donde tenés parte. Si cambia un gasto del grupo, cambia el tuyo. Lo podés deshacer.`,
+      confirmLabel: "Pasar a automático",
+    });
+    if (!ok) return;
+    Store.commitWithUndo("Tu parte ahora entra sola en tus gastos.", state => {
+      const target = state.shared.find(x => x.id === eventId);
+      if (target.expenseId) state.expenses = state.expenses.filter(e => e.id !== target.expenseId);
+      delete target.expenseId;
+      target.personal = "auto";
+      SharedPersonal.sync(state);
     });
   },
 

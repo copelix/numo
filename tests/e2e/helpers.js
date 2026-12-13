@@ -115,7 +115,19 @@ const SUPABASE = "https://numo-e2e.supabase.co";
 
 /** Supabase simulado: auth con mail y contraseña + tabla numo_docs donde cada usuario ve solo lo suyo. */
 export function fakeSupabase({ expiresIn = 3600 } = {}) {
-  const db = { users: new Map(), tokens: new Map(), refresh: new Map(), rows: new Map(), refreshCount: 0 };
+  const db = {
+    users: new Map(),
+    tokens: new Map(),
+    refresh: new Map(),
+    rows: new Map(),
+    refreshCount: 0,
+    // Grupos compartidos (Fase 5), con las mismas reglas que supabase/schema.sql
+    groups: new Map(), // id -> { id, owner, data }
+    members: [], // { group_id, user_id, member_id, role, joined_at }
+    entries: new Map(), // "grupo|id" -> { group_id, id, kind, created_by, data }
+    invites: [], // { token, group_id, expires_at, max_uses, uses, revoked }
+    anonymous: true, // ¿está activado el ingreso sin cuenta?
+  };
   const session = (id, email) => {
     const access = `at_${Math.random().toString(36).slice(2)}`;
     const refresh = `rt_${Math.random().toString(36).slice(2)}`;
@@ -153,6 +165,14 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     if (!req.headers().apikey) return reply(route, 401, { message: "Falta la apikey" });
 
+    if (url.pathname === "/auth/v1/signup" && !body?.email) {
+      if (!db.anonymous)
+        return reply(route, 422, { error_code: "anonymous_provider_disabled", msg: "Anonymous sign-ins are disabled" });
+      const id = `u_${db.users.size + 1}`;
+      const key = `anon:${id}`;
+      db.users.set(key, { id, password: null, anonymous: true });
+      return reply(route, 200, { ...session(id, ""), user: { id, email: "", is_anonymous: true } });
+    }
     if (url.pathname === "/auth/v1/signup") {
       if (db.users.has(body.email))
         return reply(route, 422, { error_code: "user_already_exists", msg: "User already registered" });
@@ -186,6 +206,18 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
       for (const [email, u] of db.users) if (u.id === uid) db.users.delete(email);
       return reply(route, 204);
     }
+    if (url.pathname === "/auth/v1/user" && req.method() === "PUT") {
+      if (db.users.has(body.email))
+        return reply(route, 422, { error_code: "email_exists", msg: "already been registered" });
+      // Con "Confirm email" prendido, Supabase deja el mail pendiente y la cuenta sigue anónima
+      if (db.confirmEmail) return reply(route, 200, { id: uid, email: "", new_email: body.email, is_anonymous: true });
+      const entry = [...db.users].find(([, u]) => u.id === uid);
+      db.users.delete(entry[0]);
+      db.users.set(body.email, { id: uid, password: body.password, anonymous: false });
+      return reply(route, 200, { id: uid, email: body.email, is_anonymous: false });
+    }
+    const groupsRoute = handleGroups(route, req, url, body, uid);
+    if (groupsRoute) return groupsRoute;
     if (url.pathname === "/rest/v1/numo_docs") {
       const doc = url.searchParams.get("doc")?.replace("eq.", "");
       const mine = [...db.rows].filter(([key]) => key.startsWith(`${uid}|`) && (!doc || key === `${uid}|${doc}`));
@@ -208,6 +240,201 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
       }
     }
     return reply(route, 404, { message: "no encontrado" });
+  }
+
+  /** Las tablas de grupos compartidos y numo_share_group, con las reglas de acceso de la base. */
+  function handleGroups(route, req, url, body, uid) {
+    const isMember = g => db.members.some(m => m.group_id === g && m.user_id === uid);
+    const isOwner = g => db.groups.get(g)?.owner === uid;
+    const eq = key => url.searchParams.get(key)?.replace(/^eq\./, "");
+    const inList = key => {
+      const v = url.searchParams.get(key) ?? "";
+      if (v.startsWith("in.(")) return v.slice(4, -1).split(",");
+      if (v.startsWith("eq.")) return [v.slice(3)];
+      return null;
+    };
+    const path = url.pathname;
+    const fail = message => reply(route, 400, { code: "P0001", message });
+    const valid = token => {
+      const i = db.invites.find(x => x.token === token);
+      if (!i || i.revoked) return [null, "invite_invalid"];
+      if (Date.parse(i.expires_at) < Date.now()) return [null, "invite_expired"];
+      if (i.uses >= i.max_uses) return [null, "invite_used_up"];
+      return [i];
+    };
+    if (path === "/rest/v1/rpc/numo_create_invite") {
+      if (!isOwner(body.g)) return fail("not_owner");
+      for (const i of db.invites) if (i.group_id === body.g) i.revoked = true;
+      const token = `t${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.padEnd(64, "0");
+      const invite = {
+        token,
+        group_id: body.g,
+        expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
+        max_uses: db.groups.get(body.g).data.members.length,
+        uses: 0,
+        revoked: false,
+      };
+      db.invites.push(invite);
+      return reply(route, 200, [{ token, expires_at: invite.expires_at, max_uses: invite.max_uses }]);
+    }
+    if (path === "/rest/v1/rpc/numo_revoke_invites") {
+      if (!isOwner(body.g)) return fail("not_owner");
+      for (const i of db.invites) if (i.group_id === body.g) i.revoked = true;
+      return reply(route, 204);
+    }
+    if (path === "/rest/v1/rpc/numo_preview_invite") {
+      const [i, error] = valid(body.token);
+      if (!i) return fail(error);
+      const g = db.groups.get(i.group_id);
+      return reply(route, 200, {
+        group_id: g.id,
+        name: g.data.name,
+        already: isMember(g.id),
+        members: g.data.members.map(m => ({
+          id: m.id,
+          name: m.name,
+          taken: db.members.some(x => x.group_id === g.id && x.member_id === m.id),
+        })),
+      });
+    }
+    if (path === "/rest/v1/rpc/numo_join_group") {
+      const [i, error] = valid(body.token);
+      if (!i) return fail(error);
+      if (isMember(i.group_id)) return reply(route, 200, i.group_id);
+      const g = db.groups.get(i.group_id);
+      let slot = body.member;
+      if (slot) {
+        if (db.members.some(x => x.group_id === g.id && x.member_id === slot)) return fail("member_taken");
+      } else {
+        const name = String(body.name ?? "").trim();
+        if (!name || name.length > 30) return fail("name_invalid");
+        slot = `m${Math.max(...g.data.members.map(m => Number(m.id.slice(1)))) + 1}`;
+        g.data = { ...g.data, members: [...g.data.members, { id: slot, name }] };
+      }
+      db.members.push({
+        group_id: g.id,
+        user_id: uid,
+        member_id: slot,
+        role: "guest",
+        joined_at: new Date().toISOString(),
+      });
+      i.uses++;
+      return reply(route, 200, g.id);
+    }
+    if (path === "/rest/v1/rpc/numo_set_my_pay") {
+      const mine = db.members.find(m => m.group_id === body.g && m.user_id === uid);
+      if (!mine) return fail("not_member");
+      const g = db.groups.get(body.g);
+      g.data = {
+        ...g.data,
+        members: g.data.members.map(m => {
+          if (m.id !== mine.member_id) return m;
+          const { pay: _, ...rest } = m;
+          return Object.keys(body.pay).length ? { ...rest, pay: body.pay } : rest;
+        }),
+      };
+      return reply(route, 204);
+    }
+    if (path === "/rest/v1/numo_group_invites") {
+      const g = eq("group_id");
+      return reply(route, 200, isOwner(g) ? db.invites.filter(i => i.group_id === g && !i.revoked) : []);
+    }
+    if (path === "/rest/v1/rpc/numo_share_group") {
+      if (db.groups.has(body.group_id)) return reply(route, 409, { message: "duplicate key" });
+      db.groups.set(body.group_id, { id: body.group_id, owner: uid, data: body.data });
+      db.members.push({
+        group_id: body.group_id,
+        user_id: uid,
+        member_id: body.me,
+        role: "owner",
+        joined_at: new Date().toISOString(),
+      });
+      for (const e of body.entries)
+        db.entries.set(`${body.group_id}|${e.id}`, {
+          group_id: body.group_id,
+          id: e.id,
+          kind: e.kind,
+          created_by: uid,
+          data: e.data,
+        });
+      return reply(route, 204);
+    }
+    if (path === "/rest/v1/numo_groups") {
+      const ids = inList("id");
+      if (req.method() === "GET")
+        return reply(
+          route,
+          200,
+          [...db.groups.values()].filter(g => isMember(g.id) && (!ids || ids.includes(g.id))),
+        );
+      const g = db.groups.get(eq("id"));
+      if (req.method() === "PATCH") {
+        if (g && g.owner === uid) g.data = body.data;
+        return reply(route, 204);
+      }
+      if (req.method() === "DELETE") {
+        if (g && g.owner === uid) {
+          db.groups.delete(g.id);
+          db.members = db.members.filter(m => m.group_id !== g.id);
+          for (const k of [...db.entries.keys()]) if (k.startsWith(`${g.id}|`)) db.entries.delete(k);
+        }
+        return reply(route, 204);
+      }
+    }
+    if (path === "/rest/v1/numo_group_members") {
+      if (req.method() === "GET") {
+        const user = eq("user_id");
+        const ids = inList("group_id");
+        return reply(
+          route,
+          200,
+          db.members.filter(
+            m => isMember(m.group_id) && (!user || m.user_id === user) && (!ids || ids.includes(m.group_id)),
+          ),
+        );
+      }
+      if (req.method() === "DELETE") {
+        const g = eq("group_id");
+        const user = eq("user_id");
+        db.members = db.members.filter(
+          m => !(m.group_id === g && m.user_id === user && m.role !== "owner" && (user === uid || isOwner(g))),
+        );
+        return reply(route, 204);
+      }
+    }
+    if (path === "/rest/v1/numo_group_entries") {
+      if (req.method() === "GET") {
+        const ids = inList("group_id");
+        return reply(
+          route,
+          200,
+          [...db.entries.values()].filter(e => isMember(e.group_id) && (!ids || ids.includes(e.group_id))),
+        );
+      }
+      if (req.method() === "POST") {
+        const key = `${body.group_id}|${body.id}`;
+        const old = db.entries.get(key);
+        const allowed = old
+          ? (old.created_by === uid || isOwner(body.group_id)) && (body.created_by === uid || isOwner(body.group_id))
+          : isMember(body.group_id) && body.created_by === uid;
+        if (!allowed) return reply(route, 403, { message: "new row violates row-level security policy" });
+        db.entries.set(key, {
+          group_id: body.group_id,
+          id: body.id,
+          kind: body.kind,
+          created_by: body.created_by,
+          data: body.data,
+        });
+        return reply(route, 201);
+      }
+      if (req.method() === "DELETE") {
+        const key = `${eq("group_id")}|${decodeURIComponent(eq("id") ?? "")}`;
+        const old = db.entries.get(key);
+        if (old && (old.created_by === uid || isOwner(old.group_id))) db.entries.delete(key);
+        return reply(route, 204);
+      }
+    }
+    return null;
   }
 
   return {

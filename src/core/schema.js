@@ -174,7 +174,16 @@ export const Schema = {
       const name = String(m?.name ?? "")
         .trim()
         .slice(0, 30);
-      if (id && name && !members.some(o => o.id === id) && members.length < 20) members.push({ id, name });
+      if (!id || !name || members.some(o => o.id === id) || members.length >= 20) continue;
+      // Datos para pagarle (alias de Mercado Pago, usuario de Venmo, Zelle): solo se muestran para copiar
+      const pay = {};
+      for (const k of ["mp", "venmo", "zelle"]) {
+        const v = String(m.pay?.[k] ?? "")
+          .trim()
+          .slice(0, 60);
+        if (v) pay[k] = v;
+      }
+      members.push({ id, name, ...(Object.keys(pay).length ? { pay } : {}) });
     }
     if (members.length < 2) return null;
     const ids = new Set(members.map(m => m.id));
@@ -188,6 +197,12 @@ export const Schema = {
           .filter(p => ids.has(p?.m) && money(p.amount) > 0)
           .map(p => ({ m: p.m, amount: money(p.amount) }));
         const among = [...new Set(asArray(it.split?.among).filter(m => ids.has(m)))];
+        const mode = ["equal", "exact", "percent", "shares"].includes(it.split?.mode) ? it.split.mode : "equal";
+        const values = {};
+        if (mode !== "equal")
+          for (const [m, v] of Object.entries(it.split?.values ?? {}))
+            if (ids.has(m) && toNumber(v) > 0) values[m] = Math.round(toNumber(v) * 100) / 100;
+        const pct = v => clamp(Math.round(toNumber(v) * 100) / 100, 0, 100);
         const rate = cur === currency ? 1 : Math.max(0, toNumber(it.rate));
         return {
           id: String(it.id || uid()),
@@ -199,7 +214,13 @@ export const Schema = {
           rateSource: cur === currency ? "" : String(it.rateSource ?? "").slice(0, 60),
           rateDate: Dates.isValid(it.rateDate) ? it.rateDate : "",
           payers: payers.length ? payers : [{ m: members[0].id, amount }],
-          split: { mode: "equal", among: among.length ? among : members.map(m => m.id) },
+          split:
+            mode === "equal" || !Object.keys(values).length
+              ? { mode: "equal", among: among.length ? among : members.map(m => m.id) }
+              : { mode, among: Object.keys(values), values },
+          ...(pct(it.tip) ? { tip: pct(it.tip) } : {}),
+          ...(pct(it.tax) ? { tax: pct(it.tax) } : {}),
+          ...by(it),
         };
       })
       .filter(Boolean);
@@ -225,6 +246,7 @@ export const Schema = {
               currency: mv.currency,
               amount: Math.round(toNumber(mv.amount) * 100) / 100,
             })),
+            ...by(p),
           };
         }
         const amount = money(p?.amount);
@@ -237,6 +259,7 @@ export const Schema = {
           amount,
           currency: CURRENCIES.includes(p.currency) ? p.currency : currency,
           note: String(p.note ?? "").slice(0, 80),
+          ...by(p),
         };
       })
       .filter(Boolean);
@@ -246,11 +269,16 @@ export const Schema = {
       date,
       currency,
       dolar: FX_DOLAR_TYPES.includes(src.dolar) ? src.dolar : "bolsa",
+      // Tu parte entra sola a tus gastos ("auto") o no ("off"). Los grupos de antes de esta opción
+      // arrancan apagados, para no cambiar los totales de meses ya cerrados; los nuevos la prenden al crearse
+      personal: ["auto", "off"].includes(src.personal) ? src.personal : "off",
+      categoryId: String(src.categoryId ?? "comida").slice(0, 40),
       members,
       items,
       payments,
       ...(src.expenseId ? { expenseId: String(src.expenseId) } : {}),
       ...(src.demo ? { demo: true } : {}),
+      ...sharedCloud(src.cloud, ids),
     };
   },
 
@@ -312,6 +340,10 @@ export const Schema = {
           }
         : {}),
       ...(e.cardTax ? { cardTax: true } : {}),
+      // Gasto personal que viene de un gasto compartido (lo maneja core/shared-personal.js)
+      ...(typeof e.shared?.group === "string" && typeof e.shared?.item === "string"
+        ? { shared: { group: e.shared.group, item: e.shared.item } }
+        : {}),
       ...(e.demo ? { demo: true } : {}),
     };
   },
@@ -461,4 +493,27 @@ export function migrateSharedEvent(x) {
       note: "Saldado antes de la actualización",
     }));
   return ev;
+}
+
+/** Quién cargó un gasto o pago de un grupo compartido entre cuentas (id de la cuenta). */
+function by(x) {
+  return typeof x?.by === "string" && /^[\w-]{1,60}$/.test(x.by) ? { by: x.by } : {};
+}
+
+/**
+ * Datos de un grupo compartido entre cuentas: tu rol ("owner" o "guest"), qué miembro sos
+ * vos y qué cuentas están unidas a qué miembro. Los datos del grupo viven en la base
+ * (ver sync/shared-cloud.js); esto es lo que necesita la pantalla.
+ */
+function sharedCloud(cloud, ids) {
+  if (!cloud || !["owner", "guest"].includes(cloud.role) || !ids.has(cloud.me)) return {};
+  const accounts = asArray(cloud.accounts)
+    .filter(a => ids.has(a?.member) && ["owner", "guest"].includes(a.role))
+    .map(a => ({
+      member: a.member,
+      role: a.role,
+      user: String(a.user ?? "").slice(0, 60),
+      joined: String(a.joined ?? "").slice(0, 40),
+    }));
+  return { cloud: { role: cloud.role, me: cloud.me, accounts } };
 }
