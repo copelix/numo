@@ -317,6 +317,12 @@ test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y
   await ana.getByRole("button", { name: "Guardar con un mail" }).click();
   await ana.fill('input[name="email"]', "ana@ejemplo.com");
   await ana.fill('input[name="password"]', "clave-segura-2");
+  // Si Supabase pidiera confirmar el mail, se avisa y la cuenta sigue como estaba
+  supabase.db.confirmEmail = true;
+  await ana.locator('.modal button[type="submit"]').click();
+  await expect(ana.locator("[data-auth-error]")).toContainText("confirmar el mail");
+  expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(true);
+  supabase.db.confirmEmail = false;
   await ana.locator('.modal button[type="submit"]').click();
   await expect(ana.locator(".toast")).toContainText("ana@ejemplo.com");
   expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(false);

@@ -209,6 +209,8 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
     if (url.pathname === "/auth/v1/user" && req.method() === "PUT") {
       if (db.users.has(body.email))
         return reply(route, 422, { error_code: "email_exists", msg: "already been registered" });
+      // Con "Confirm email" prendido, Supabase deja el mail pendiente y la cuenta sigue anónima
+      if (db.confirmEmail) return reply(route, 200, { id: uid, email: "", new_email: body.email, is_anonymous: true });
       const entry = [...db.users].find(([, u]) => u.id === uid);
       db.users.delete(entry[0]);
       db.users.set(body.email, { id: uid, password: body.password, anonymous: false });

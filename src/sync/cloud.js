@@ -152,10 +152,16 @@ export const Cloud = {
     this.keep(data);
   },
 
-  /** Quien entró sin cuenta guarda un mail y una contraseña: sigue siendo el mismo usuario, con todo lo suyo. */
+  /**
+   * Quien entró sin cuenta guarda un mail y una contraseña: sigue siendo el mismo usuario, con todo lo suyo.
+   * Con "Confirm email" apagado en Supabase el mail queda guardado en el acto, sin mandar nada.
+   * Si estuviera prendido, Supabase manda un mail y la cuenta sigue sin mail hasta confirmarlo: se avisa.
+   */
   async upgrade(email, password) {
     const user = await this.request("/auth/v1/user", { method: "PUT", body: { email, password } });
-    this.keep({ ...this.session, user: { ...user, is_anonymous: false } });
+    if (user?.is_anonymous !== false || user?.email !== email)
+      throw Object.assign(new Error("Falta confirmar el mail"), { code: "rejected", reason: "email_not_confirmed" });
+    this.keep({ ...this.session, user });
   },
 
   async signOut() {
