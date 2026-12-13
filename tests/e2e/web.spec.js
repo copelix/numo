@@ -21,7 +21,8 @@ async function signUp(page, email, password, button = "auth-signup") {
 test("manda las cabeceras de seguridad y no las rompe", async ({ page, request }) => {
   const errors = await watchErrors(page);
   const res = await request.get("/");
-  expect(res.headers()["content-security-policy"]).toContain("script-src 'self'");
+  expect(res.headers()["content-security-policy"]).toContain("script-src 'self' https://challenges.cloudflare.com");
+  expect(res.headers()["content-security-policy"]).toContain("frame-src https://challenges.cloudflare.com");
   expect(res.headers()["x-frame-options"]).toBe("DENY");
   await page.goto("/");
   await expect(page.locator(".page-title")).toBeVisible();
@@ -419,4 +420,45 @@ test("olvidé mi contraseña: pedir el mail, volver con el link y elegir una nue
   // el único error es el 422 de "misma contraseña", que se probó a propósito
   expect(errors.filter(e => !e.includes("422"))).toEqual([]);
   await b.close();
+});
+
+test("verificación anti-robots: crear cuenta, entrar y recuperar la contraseña mandan un token nuevo cada vez", async ({
+  browser,
+}) => {
+  const supabase = fakeSupabase({ captcha: true });
+  const context = await browser.newContext();
+  const { page, errors } = await open(context, supabase);
+  // Crear cuenta: aparece la verificación y el token llega a Supabase
+  await signUp(page, "robot@no.com", "clave-segura-1");
+  await expect.poll(() => app(page, n => n.Cloud.signedIn)).toBe(true);
+  expect(supabase.db.captchaUsed).toEqual(["captcha_1"]);
+  await app(page, n => n.Cloud.signOut());
+  // Entrar: con una contraseña mal, falla, y el reintento usa un token nuevo
+  await app(page, n => n.Actions["auth-login"]());
+  await expect(page.locator("[data-captcha]")).toHaveAttribute("data-turnstile", /\|login$/);
+  await page.fill('input[name="email"]', "robot@no.com");
+  await page.fill('input[name="password"]', "otra-clave-mal");
+  await page.locator('.modal button[type="submit"]').click();
+  await expect(page.locator("[data-auth-error]")).toHaveText("El mail o la contraseña no coinciden.");
+  await page.fill('input[name="password"]', "clave-segura-1");
+  await page.locator('.modal button[type="submit"]').click();
+  await expect.poll(() => app(page, n => n.Cloud.signedIn)).toBe(true);
+  expect(supabase.db.captchaUsed).toHaveLength(3);
+  expect(new Set(supabase.db.captchaUsed).size).toBe(3);
+  await app(page, n => n.Cloud.signOut());
+  // Olvidé mi contraseña: también pide la verificación
+  await app(page, n => n.Forms.forgotPassword("robot@no.com"));
+  await expect(page.locator("[data-captcha]")).toHaveAttribute("data-turnstile", /\|recover$/);
+  await page.locator('.modal button[type="submit"]').click();
+  await expect.poll(() => supabase.db.recoveries.length).toBe(1);
+  expect(supabase.db.captchaUsed).toHaveLength(4);
+  // Sin token válido, Supabase rechaza y se explica
+  supabase.db.captchaIssued.length = 0;
+  await app(page, n => n.Actions["auth-login"]());
+  await page.fill('input[name="email"]', "robot@no.com");
+  await page.fill('input[name="password"]', "clave-segura-1");
+  await page.locator('.modal button[type="submit"]').click();
+  await expect(page.locator("[data-auth-error]")).toContainText("no sos un robot");
+  expect(errors).toEqual([]);
+  await context.close();
 });

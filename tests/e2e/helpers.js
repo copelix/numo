@@ -114,7 +114,7 @@ export async function mockClaude(context, store, userId = "u_test") {
 const SUPABASE = "https://numo-e2e.supabase.co";
 
 /** Supabase simulado: auth con mail y contraseña + tabla numo_docs donde cada usuario ve solo lo suyo. */
-export function fakeSupabase({ expiresIn = 3600 } = {}) {
+export function fakeSupabase({ expiresIn = 3600, captcha = false } = {}) {
   const db = {
     users: new Map(),
     tokens: new Map(),
@@ -128,6 +128,17 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
     invites: [], // { token, group_id, expires_at, max_uses, uses, revoked }
     anonymous: true, // ¿está activado el ingreso sin cuenta?
     recoveries: [], // mails de "olvidé mi contraseña"
+    captcha, // ¿Supabase exige la verificación anti-robots (Turnstile)?
+    captchaIssued: [], // tokens que dio el Turnstile simulado
+    captchaUsed: [], // tokens que llegaron a Supabase (cada uno sirve una vez)
+  };
+  /** Como Supabase con Captcha activado: sin un token válido y sin usar, rechaza. */
+  const captchaFails = body => {
+    if (!db.captcha) return false;
+    const token = body?.gotrue_meta_security?.captcha_token;
+    if (!token || !db.captchaIssued.includes(token) || db.captchaUsed.includes(token)) return true;
+    db.captchaUsed.push(token);
+    return false;
   };
   /** El link que manda Supabase en el mail de recuperación (lo que va después del #). */
   db.recoveryLink = email => {
@@ -179,6 +190,13 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
       db.users.set(key, { id, password: null, anonymous: true });
       return reply(route, 200, { ...session(id, ""), user: { id, email: "", is_anonymous: true } });
     }
+    if (
+      (url.pathname === "/auth/v1/signup" ||
+        url.pathname === "/auth/v1/recover" ||
+        (url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "password")) &&
+      captchaFails(body)
+    )
+      return reply(route, 400, { error_code: "captcha_failed", msg: "captcha protection: request disallowed" });
     if (url.pathname === "/auth/v1/signup") {
       if (db.users.has(body.email))
         return reply(route, 422, { error_code: "user_already_exists", msg: "User already registered" });
@@ -466,10 +484,36 @@ export function fakeSupabase({ expiresIn = 3600 } = {}) {
     },
     async attach(context) {
       await context.route(`${SUPABASE}/**`, handle);
+      const key = db.captcha ? `, turnstileSiteKey: "1x00000000000000000000AA"` : "";
       await context.route("**/config.js", r =>
         r.fulfill({
           contentType: "text/javascript",
-          body: `window.NUMO_CONFIG = { supabaseUrl: "${SUPABASE}", supabaseKey: "sb_publishable_pruebas_e2e_0123456789" };`,
+          body: `window.NUMO_CONFIG = { supabaseUrl: "${SUPABASE}", supabaseKey: "sb_publishable_pruebas_e2e_0123456789"${key} };`,
+        }),
+      );
+      // Turnstile simulado: cada render (y cada reset) da un token nuevo al rato, como el de Cloudflare.
+      await context.exposeFunction("__issueCaptcha", () => {
+        const token = `captcha_${db.captchaIssued.length + 1}`;
+        db.captchaIssued.push(token);
+        return token;
+      });
+      await context.route("https://challenges.cloudflare.com/**", r =>
+        r.fulfill({
+          contentType: "text/javascript",
+          body: `(() => {
+            const widgets = [];
+            const issue = w => setTimeout(async () => w.opts.callback(await window.__issueCaptcha()), 150);
+            window.turnstile = {
+              render(el, opts) {
+                const w = { el, opts };
+                widgets.push(w);
+                el.dataset.turnstile = opts.sitekey + "|" + opts.action;
+                issue(w);
+                return widgets.length - 1;
+              },
+              reset(id) { issue(widgets[id]); },
+            };
+          })();`,
         }),
       );
     },

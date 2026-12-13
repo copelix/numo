@@ -124,19 +124,28 @@ export const Cloud = {
     return this.refreshing;
   },
 
-  async signUp(email, password) {
-    const data = await this.request("/auth/v1/signup", { method: "POST", auth: false, body: { email, password } });
+  /** Lo que Supabase pide cuando está activada la verificación anti-robots (Turnstile). */
+  captchaBody(captcha) {
+    return captcha ? { gotrue_meta_security: { captcha_token: captcha } } : {};
+  },
+
+  async signUp(email, password, captcha = "") {
+    const data = await this.request("/auth/v1/signup", {
+      method: "POST",
+      auth: false,
+      body: { email, password, ...this.captchaBody(captcha) },
+    });
     if (!data?.access_token)
       throw Object.assign(new Error("Falta confirmar el mail"), { code: "rejected", reason: "email_not_confirmed" });
     this.keep(data);
   },
 
-  async signIn(email, password) {
+  async signIn(email, password, captcha = "") {
     this.keep(
       await this.request("/auth/v1/token?grant_type=password", {
         method: "POST",
         auth: false,
-        body: { email, password },
+        body: { email, password, ...this.captchaBody(captcha) },
       }),
     );
   },
@@ -154,9 +163,13 @@ export const Cloud = {
   },
 
   /** Manda el mail con el link para elegir una contraseña nueva; el link vuelve a esta misma dirección. */
-  async recover(email) {
+  async recover(email, captcha = "") {
     const back = encodeURIComponent(`${location.origin}/`);
-    await this.request(`/auth/v1/recover?redirect_to=${back}`, { method: "POST", auth: false, body: { email } });
+    await this.request(`/auth/v1/recover?redirect_to=${back}`, {
+      method: "POST",
+      auth: false,
+      body: { email, ...this.captchaBody(captcha) },
+    });
   },
 
   /** Al volver del mail: el link trae una sesión, la guardamos para poder cambiar la contraseña. */
@@ -221,6 +234,8 @@ export const Cloud = {
       return "Revisá que el mail esté bien escrito.";
     if (reason === "email_not_confirmed")
       return "La cuenta necesita confirmar el mail, y eso todavía no está activado en Numo.";
+    if (reason === "captcha_failed" || /captcha/i.test(error?.message))
+      return "No pudimos comprobar que no sos un robot. Esperá a que aparezca el tilde de la verificación y probá de nuevo.";
     if (reason === "same_password") return "Esa es la misma contraseña que tenías: elegí otra.";
     if (reason === "signup_disabled") return "Por ahora no se pueden crear cuentas nuevas.";
     if (reason === "email_exists" || /already been registered/i.test(error?.message))

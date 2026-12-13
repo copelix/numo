@@ -5,4 +5,7 @@
 window.NUMO_CONFIG = {
   supabaseUrl: "https://jecxttcmpsggdihfusit.supabase.co", // ej: https://abcdefghijkl.supabase.co
   supabaseKey: "sb_publishable_Idd-hWNL_SKWY1fdi16cUg_S23pDlFP", // ej: sb_publishable_...
+  // Verificación anti-robots al crear cuenta, entrar y recuperar la contraseña (Cloudflare Turnstile).
+  // Es la "site key", pública. Activá Captcha en Supabase recién DESPUÉS de publicar esto.
+  turnstileSiteKey: "0x4AAAAAAGt1lRhZ1sn3lrl1",
 };
