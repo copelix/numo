@@ -35,7 +35,7 @@
   text-decoration: none;
   white-space: nowrap;
 }
-/* Logo horizontal: símbolo + "numo" dibujado (no es texto). Mínimo 20 px de alto. */
+/* Logo de arriba: el símbolo hace de "n" y sigue "umo" dibujado con el mismo grosor de trazo (no es texto). */
 .brand__logo {
   display: block;
   height: 24px;
