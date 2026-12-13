@@ -124,6 +124,29 @@ test("la barra de abajo lleva a Gastos compartidos, e Informes está en Más", a
   expect(await tabbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test("el logo nuevo: arriba con el nombre dibujado, y en el saldo se llena con lo que te queda", async ({
+  context,
+}) => {
+  const { page } = await open(context, new Map());
+  await expect(page.locator(".brand")).toHaveAccessibleName("Numo: ir al inicio");
+  await expect(page.locator(".brand svg .brand__word")).toHaveCount(1);
+  const mark = page.locator(".balance__mark");
+  await expect(mark).toBeVisible();
+  // Con los datos de ejemplo te queda una parte: el trazo se llena en proporción
+  const left = await app(page, n => {
+    const key = n.Dates.monthKey(0);
+    const earned = n.Finance.earnedInMonth(key);
+    return Math.round(((earned - n.Finance.spentInMonth(key)) / earned) * 100);
+  });
+  await expect(mark).toHaveAttribute("style", `--left: ${Math.max(0, Math.min(100, left))}`);
+  // Sin ingresos se ve el logo entero; si gastaste de más, el trazo queda vacío
+  expect(await app(page, n => String(n.Views.balanceMark(100)))).toContain("--left: 100");
+  expect(await app(page, n => String(n.Views.balanceMark(-40)))).toContain("--left: 0");
+  // El logo de la tarjeta no tapa el saldo
+  const [m, v] = await Promise.all([mark.boundingBox(), page.locator(".balance__value").boundingBox()]);
+  expect(m.y + m.height).toBeLessThanOrEqual(v.y + 4);
+});
+
 test("cambia al tema claro desde Ajustes y lo recuerda", async ({ context }) => {
   const { page } = await open(context, new Map());
   await app(page, n => n.Router.go("ajustes"));

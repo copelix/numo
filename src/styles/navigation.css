@@ -35,15 +35,17 @@
   text-decoration: none;
   white-space: nowrap;
 }
-.brand__mark {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--logo);
-  box-shadow:
-    0 0 0 2px var(--canvas),
-    0 0 0 3px var(--brand-ring);
+/* Logo horizontal: símbolo + "numo" dibujado (no es texto). Mínimo 20 px de alto. */
+.brand__logo {
+  display: block;
+  height: 24px;
+  width: auto;
+}
+.brand__symbol {
+  fill: var(--brand-mark);
+}
+.brand__word {
+  fill: var(--brand-word);
 }
 .nav {
   display: flex;

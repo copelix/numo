@@ -10,7 +10,20 @@ import { icon } from "../ui/icons.js";
 import { MonthChart } from "../ui/month-chart.js";
 import { Views } from "./index.js";
 
+/* El símbolo de Numo dibujado como un solo trazo (entra por abajo a la izquierda y sale arriba a la derecha).
+   Con ese grosor y sin puntas redondeadas queda idéntico al logo. */
+const MARK_PATH = "M65 220V92A31.5 31.5 0 0 1 128 92V164A31.5 31.5 0 0 0 191 164V36";
+
 export const InicioViews = {
+  /** El logo en la tarjeta del saldo: el trazo se llena con lo que te queda del mes (todo lleno = el logo entero). */
+  balanceMark(percentLeft) {
+    const left = Math.round(Math.max(0, Math.min(100, percentLeft)));
+    return html`<svg class="balance__mark" viewBox="0 0 256 256" aria-hidden="true" focusable="false" style="--left: ${left}">
+      <path class="balance__mark-track" d="${MARK_PATH}" pathLength="100"/>
+      <path class="balance__mark-fill" d="${MARK_PATH}" pathLength="100"/>
+    </svg>`;
+  },
+
   /* ---------- Inicio: cuánto me queda y qué tengo que pagar ---------- */
   inicio() {
     const st = Store.state;
@@ -34,7 +47,7 @@ export const InicioViews = {
       ${Views.saveBanner()}
       ${Views.demoBanner()}
 
-      <section class="card balance" aria-label="Balance del mes" data-swipe-month><span class="sphere" aria-hidden="true"></span>
+      <section class="card balance" aria-label="Balance del mes" data-swipe-month>${Views.balanceMark(earned ? (balance / earned) * 100 : 100)}
         <div class="balance__nav">
           <button type="button" class="btn btn--icon btn--compact btn--ghost" data-action="home-month" data-value="-1" aria-label="Mes anterior"${attrs({ disabled: offset <= -11 })}>${icon("left", 18)}</button>
           <p class="eyebrow" aria-live="polite">${isCurrent ? "Te queda este mes" : `Te quedó en ${monthLabel}`}</p>

@@ -33,7 +33,10 @@
   --ember-line: #6b3a3c;
   --chart-in: var(--income);
   --chart-out: var(--mist);
-  --logo: linear-gradient(255deg, rgb(250, 203, 14), rgb(240, 107, 168) 30%, rgb(120, 186, 230) 65%, #fff);
+  /* Logo de Numo (ver GUIA del kit): celeste Numo y blanco sobre oscuro; celeste profundo y tinta sobre claro */
+  --brand-mark: #74acdf;
+  --brand-word: #ffffff;
+  --brand-track: rgba(255, 255, 255, 0.14);
   --accent: var(--mist); /* foco, botón principal, barra actual */
   --on-accent: var(--iron);
 
@@ -90,6 +93,9 @@
 }
 
 :root[data-numo-theme="light"] {
+  --brand-mark: #3d8bd6;
+  --brand-word: #0b0b0c;
+  --brand-track: rgba(11, 11, 12, 0.08);
   color-scheme: light;
 
   /* ---- Color ---- */
@@ -152,7 +158,6 @@
   --brand-weight: 500;
   --brand-spacing: normal;
   --brand-case: none;
-  --brand-ring: var(--text-3);
   --nav-size: 13px;
   --nav-weight: 500;
   --nav-spacing: normal;
