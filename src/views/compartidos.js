@@ -57,10 +57,38 @@ export const CompartidosViews = {
       }`;
   },
 
+  /** Quiénes del grupo se sumaron con su cuenta (y el dueño puede sacarlos). */
+  groupAccounts(ev, me, owner) {
+    const day = iso =>
+      iso ? new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "short" }).replace(".", "") : "";
+    return html`<section class="card section">
+      <header class="card__head"><h2 class="card__title">Quiénes están</h2>${owner && html`<button type="button" class="btn btn--compact" data-action="invite-group" data-id="${ev.id}">Invitar</button>`}</header>
+      <ul class="list">${ev.members.map(m => {
+        const account = ev.cloud.accounts.find(a => a.member === m.id);
+        const status = !account
+          ? "Todavía no se sumó"
+          : account.role === "owner"
+            ? "Dueño del grupo"
+            : `Se sumó el ${day(account.joined)}`;
+        return html`<li class="item">
+          <span class="avatar" aria-hidden="true">${icon(account ? "users" : "plus")}</span>
+          <span class="item__body"><span class="item__title"><span>${m.name}${m.id === me && " (vos)"}</span></span><span class="item__meta">${status}</span></span>
+          ${
+            owner &&
+            account?.role === "guest" &&
+            html`<button type="button" class="btn btn--compact btn--ghost" data-action="remove-shared-account" data-id="${account.user}" data-event="${ev.id}" aria-label="Sacar a ${m.name} del grupo">Sacar</button>`
+          }
+        </li>`;
+      })}</ul>
+      ${owner && html`<p class="small muted section">Quien no se sumó igual cuenta para dividir: lo cargás vos. Si alguien abre el link, elige quién es.</p>`}
+    </section>`;
+  },
+
   compartido() {
     const ev = Shared.find(UIState.sharedId);
     if (!ev) return Views.compartidos();
     const me = Shared.me(ev);
+    const owner = Shared.isOwner(ev);
     const name = id => Shared.name(ev, id);
     const rows = Shared.balances(ev);
     const transfers = Shared.transfers(ev);
@@ -82,8 +110,21 @@ export const CompartidosViews = {
     return html`
       ${subHead({
         title: ev.name,
-        subtitle: `${capitalize(Dates.formatLong(ev.date))} · ${ev.members.length} personas${totals ? ` · total ${totals}` : ""}`,
-        actions: html`<button type="button" class="btn" data-action="edit-shared" data-id="${ev.id}">Editar</button>`,
+        subtitle: `${capitalize(Dates.formatLong(ev.date))} · ${ev.members.length} personas${totals ? ` · total ${totals}` : ""}${ev.cloud ? (owner ? " · compartido" : ` · te sumaste como ${name(me)}`) : ""}`,
+        actions: html`${
+          !ev.cloud &&
+          !ev.demo &&
+          html`<button type="button" class="btn" data-action="share-group" data-id="${ev.id}">${icon("users", 18)}Compartir</button>`
+        }${
+          ev.cloud &&
+          owner &&
+          html`<button type="button" class="btn btn--primary" data-action="invite-group" data-id="${ev.id}">${icon("users", 18)}Invitar</button>`
+        }${owner && html`<button type="button" class="btn" data-action="edit-shared" data-id="${ev.id}">Editar</button>`}${
+          ev.cloud &&
+          !owner &&
+          html`<button type="button" class="btn" data-action="edit-shared-member" data-id="${me}" data-event="${ev.id}">Mis datos para pagar</button>
+          <button type="button" class="btn btn--ghost" data-action="leave-group" data-id="${ev.id}">Salir del grupo</button>`
+        }`,
         back: ["compartidos", "Compartidos"],
       })}
       <div class="people section" aria-label="Personas: tocá una para cargar sus datos para pagarle">${ev.members.map(
@@ -188,6 +229,7 @@ export const CompartidosViews = {
           </div>
         </section>
       </div>
+      ${ev.cloud && CompartidosViews.groupAccounts(ev, me, owner)}
       ${
         ev.payments.length > 0 &&
         html`<section class="card section">
@@ -208,7 +250,10 @@ export const CompartidosViews = {
             }</span>
           </span>
           ${p.kind !== "convert" && html`<span class="item__end"><span class="item__amount">${Money.format(p.amount, p.currency)}</span></span>`}
-          <button type="button" class="btn btn--compact btn--ghost" data-action="remove-shared-payment" data-id="${p.id}" data-event="${ev.id}" aria-label="Sacar este pago">Sacar</button>
+          ${
+            Shared.canEdit(ev, p) &&
+            html`<button type="button" class="btn btn--compact btn--ghost" data-action="remove-shared-payment" data-id="${p.id}" data-event="${ev.id}" aria-label="Sacar este pago">Sacar</button>`
+          }
         </li>`,
           )}</ul>
       </section>`

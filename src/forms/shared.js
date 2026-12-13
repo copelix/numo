@@ -1,3 +1,4 @@
+import { App } from "../app/app.js";
 import { Router } from "../app/router.js";
 import { UIState } from "../app/state.js";
 import { Finance } from "../core/finance.js";
@@ -17,6 +18,9 @@ import {
   transfersIn,
 } from "../core/split.js";
 import { Store } from "../core/store.js";
+import { Cloud } from "../sync/cloud.js";
+import { SharedCloud } from "../sync/shared-cloud.js";
+import { Sync } from "../sync/sync.js";
 import { Forms } from "./index.js";
 import { Dates } from "../lib/dates.js";
 import { attrs, html } from "../lib/html.js";
@@ -36,6 +40,10 @@ export const SharedForms = {
     const st = Store.state;
     const existing = id ? Shared.find(id) : null;
     if (id && !existing) return;
+    if (existing && !Shared.isOwner(existing)) {
+      Toast.show("Solo el dueño cambia los datos del grupo.");
+      return;
+    }
     // A quién no se puede sacar: tiene gastos o pagos
     const used = new Set(
       existing
@@ -153,6 +161,10 @@ export const SharedForms = {
     if (!ev) return;
     const existing = itemId ? ev.items.find(it => it.id === itemId) : null;
     if (itemId && !existing) return;
+    if (existing && !Shared.canEdit(ev, existing)) {
+      Toast.show("Lo cargó otra persona: solo lo puede cambiar ella o el dueño del grupo.");
+      return;
+    }
     const me = Shared.me(ev);
     const it = existing ?? {
       description: "",
@@ -260,7 +272,7 @@ export const SharedForms = {
             delete item.tip;
             delete item.tax;
             Object.assign(item, values);
-          } else target.items.push({ id: uid(), ...values });
+          } else target.items.push({ id: uid(), ...values, ...Shared.stamp(ev) });
           delete target.demo;
           SharedPersonal.sync(state);
         });
@@ -449,6 +461,12 @@ export const SharedForms = {
     const ev = Shared.find(eventId);
     const member = ev?.members.find(m => m.id === memberId);
     if (!member) return;
+    // En un grupo compartido, cada invitado carga solo sus propios datos (el dueño, los de cualquiera)
+    const viaBase = ev.cloud && !Shared.isOwner(ev);
+    if (viaBase && memberId !== Shared.me(ev)) {
+      Toast.show("Cada persona carga sus propios datos para que le paguen.");
+      return;
+    }
     const pay = member.pay ?? {};
     Modal.open({
       title: `Datos para pagarle a ${member.name}`,
@@ -458,15 +476,36 @@ export const SharedForms = {
         ${Field.input({ label: "Usuario de Venmo", name: "venmo", value: pay.venmo ?? "", maxlength: 60, autocomplete: "off", placeholder: "@usuario", full: true })}
         ${Field.input({ label: "Zelle (mail o teléfono)", name: "zelle", value: pay.zelle ?? "", maxlength: 60, autocomplete: "off", full: true })}
       </div>`,
-      onSubmit: data => {
-        Store.commit(state => {
-          const m = state.shared.find(x => x.id === eventId).members.find(x => x.id === memberId);
-          const next = {};
-          for (const k of ["mp", "venmo", "zelle"]) if (data[k].trim()) next[k] = data[k].trim().slice(0, 60);
-          if (Object.keys(next).length) m.pay = next;
-          else delete m.pay;
-        });
-        Toast.show(`Guardaste los datos de ${member.name}.`);
+      onSubmit: (data, form) => {
+        const next = {};
+        for (const k of ["mp", "venmo", "zelle"]) if (data[k].trim()) next[k] = data[k].trim().slice(0, 60);
+        const apply = () =>
+          Store.commit(state => {
+            const g = state.shared.find(x => x.id === eventId);
+            const m = g.members.find(x => x.id === memberId);
+            if (Object.keys(next).length) m.pay = next;
+            else delete m.pay;
+            if (viaBase) SharedCloud.markMeta(g); // ya quedó guardado en la base
+          });
+        if (!viaBase) {
+          apply();
+          Toast.show(`Guardaste los datos de ${member.name}.`);
+          return;
+        }
+        // Un invitado no puede cambiar los datos del grupo: lo suyo va por una función de la base
+        const button = $('button[type="submit"]', form.closest("dialog"));
+        button.disabled = true;
+        SharedCloud.setMyPay(eventId, next)
+          .then(() => {
+            Modal.close("submit");
+            apply();
+            Toast.show("Guardaste tus datos para que te paguen.");
+          })
+          .catch(error => {
+            button.disabled = false;
+            Toast.show(SharedCloud.joinMessage(error));
+          });
+        return false;
       },
     });
   },
@@ -523,11 +562,80 @@ export const SharedForms = {
         Store.commitWithUndo(
           `Registraste que ${Shared.name(ev, payment.from)} le pagó ${Money.format(payment.amount, payment.currency)} a ${Shared.name(ev, payment.to)}.`,
           state => {
-            state.shared.find(x => x.id === eventId).payments.push(payment);
+            state.shared.find(x => x.id === eventId).payments.push({ ...payment, ...Shared.stamp(ev) });
           },
         );
       },
     });
+  },
+
+  /**
+   * "Compartir": pasa el grupo a tu cuenta de Numo para que otras personas puedan sumarse.
+   * Necesita cuenta en la web (no anda dentro de Claude). Vos quedás como dueño.
+   */
+  async shareGroup(eventId) {
+    const ev = Shared.find(eventId);
+    if (!ev || ev.cloud) return;
+    if (ev.demo) return Toast.show("Es un grupo de ejemplo: creá uno tuyo para compartirlo.");
+    if (typeof window.claude?.use === "function")
+      return Toast.show("Compartir grupos se puede desde la web de Numo, no dentro de Claude.");
+    if (Sync.provider !== "numo") {
+      const go = await Modal.confirm({
+        title: "Para compartir, entrá a tu cuenta",
+        message:
+          "Los grupos compartidos se guardan en tu cuenta de Numo, así las otras personas los ven. Creá una cuenta gratis o entrá a la tuya.",
+        confirmLabel: "Crear cuenta o entrar",
+      });
+      if (go) Forms.auth("signup");
+      return;
+    }
+    const ok = await Modal.confirm({
+      title: `Compartir “${ev.name}”`,
+      message:
+        "El grupo pasa a tu cuenta para que otras personas puedan sumarse con un link. Vos quedás como dueño: cambiás los datos del grupo y podés borrar cualquier cosa. Cada invitado edita solo lo que cargó.",
+      confirmLabel: "Compartir",
+    });
+    if (!ok) return;
+    const me = Shared.me(ev);
+    // En la base el grupo necesita un id con formato UUID; los grupos viejos pueden tener otro
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ev.id);
+    const id = isUuid ? ev.id : crypto.randomUUID();
+    const owner = Cloud.userId;
+    const draft = {
+      ...ev,
+      id,
+      items: ev.items.map(it => ({ ...it, by: owner })),
+      payments: ev.payments.map(p => ({ ...p, by: owner })),
+    };
+    try {
+      await SharedCloud.share(draft, me);
+    } catch (error) {
+      console.error(error);
+      Toast.show(
+        error?.code === "unavailable"
+          ? "Sin conexión: probá de nuevo en un rato."
+          : "No se pudo compartir. Probá de nuevo en un rato.",
+      );
+      return;
+    }
+    Store.commit(state => {
+      const target = state.shared.find(x => x.id === eventId);
+      Object.assign(target, {
+        id,
+        items: draft.items,
+        payments: draft.payments,
+        cloud: {
+          role: "owner",
+          me,
+          accounts: [{ member: me, role: "owner", user: owner, joined: new Date().toISOString() }],
+        },
+      });
+      SharedPersonal.sync(state); // si cambió el id, los gastos vinculados se renuevan
+    });
+    UIState.sharedId = id;
+    App.render();
+    Toast.show("Listo: el grupo está en tu cuenta. Ahora mandá el link para invitar.");
+    Forms.sharedInvite(id);
   },
 
   /** "Marcar saldado": registra los pagos que faltan, moneda por moneda. */
@@ -547,12 +655,24 @@ export const SharedForms = {
           amount: t.amount,
           currency: t.currency,
           note: "Saldado",
+          ...Shared.stamp(ev),
         });
     });
   },
 
   /** Saca un pago o un pase de moneda del historial. */
   removeSharedPayment(eventId, paymentId) {
+    const ev = Shared.find(eventId);
+    if (
+      ev &&
+      !Shared.canEdit(
+        ev,
+        ev.payments.find(p => p.id === paymentId),
+      )
+    ) {
+      Toast.show("Lo registró otra persona: solo lo puede sacar ella o el dueño del grupo.");
+      return;
+    }
     Store.commitWithUndo("Sacaste el pago.", state => {
       const target = state.shared.find(x => x.id === eventId);
       target.payments = target.payments.filter(p => p.id !== paymentId);
@@ -634,7 +754,7 @@ export const SharedForms = {
         const plan = transfersIn(convertedBalances(ev, data.target, r, rows), data.target);
         Store.commitWithUndo(`Saldaron todo en ${data.target}.`, state => {
           const target = state.shared.find(x => x.id === eventId);
-          if (conversion.moves.length) target.payments.push(conversion);
+          if (conversion.moves.length) target.payments.push({ ...conversion, ...Shared.stamp(ev) });
           for (const t of plan)
             target.payments.push({
               id: uid(),
@@ -644,6 +764,7 @@ export const SharedForms = {
               amount: t.amount,
               currency: t.currency,
               note: `Saldado en ${data.target}`,
+              ...Shared.stamp(ev),
             });
         });
       },

@@ -1,4 +1,5 @@
 import { Money } from "./money.js";
+import { Cloud } from "../sync/cloud.js";
 import * as Split from "./split.js";
 import { Store } from "./store.js";
 import { Dates } from "../lib/dates.js";
@@ -17,8 +18,16 @@ export const Shared = {
   name(ev, memberId) {
     return ev.members.find(m => m.id === memberId)?.name ?? "?";
   },
-  /** El primer miembro sos vos. */
-  me: ev => ev.members[0].id,
+  /** Qué miembro sos vos: el que te tocó en un grupo compartido entre cuentas, o el primero. */
+  me: ev => ev.cloud?.me ?? ev.members[0].id,
+  /** ¿Sos el dueño? En un grupo que no se compartió entre cuentas, siempre. */
+  isOwner: ev => !ev.cloud || ev.cloud.role === "owner",
+  /** ¿Podés cambiar o borrar este gasto o pago? El dueño, todo; un invitado, solo lo que cargó él. */
+  canEdit(ev, entry) {
+    return this.isOwner(ev) || (Boolean(entry?.by) && entry.by === Cloud.userId);
+  },
+  /** Lo que se le agrega a un gasto o pago nuevo en un grupo compartido entre cuentas: quién lo cargó. */
+  stamp: ev => (ev.cloud && Cloud.userId ? { by: Cloud.userId } : {}),
   /** Total del grupo en su moneda, con la cotización guardada en cada gasto. */
   total(ev) {
     return ev.items.reduce((t, it) => t + Split.itemTotal(it) * (it.currency === ev.currency ? 1 : it.rate || 0), 0);
