@@ -3,6 +3,7 @@ import * as appApp from "./app/app.js";
 import * as appEvents from "./app/events.js";
 import * as appRouter from "./app/router.js";
 import * as appState from "./app/state.js";
+import * as appTransfer from "./app/transfer.js";
 import * as config from "./config.js";
 import * as coreDemo from "./core/demo.js";
 import * as coreDolar from "./core/dolar.js";
@@ -40,6 +41,7 @@ import * as uiMonthChart from "./ui/month-chart.js";
 import * as uiMotion from "./ui/motion.js";
 import * as uiQuickEntry from "./ui/quick-entry.js";
 import * as uiTheme from "./ui/theme.js";
+import * as uiSharedUi from "./ui/shared-ui.js";
 import * as uiToast from "./ui/toast.js";
 import * as viewsCompartidos from "./views/compartidos.js";
 import * as viewsCuotas from "./views/cuotas.js";
@@ -70,6 +72,9 @@ import { Move } from "./sync/move.js";
 import { Sync } from "./sync/sync.js";
 import { Theme } from "./ui/theme.js";
 import { Toast } from "./ui/toast.js";
+
+/* El estado (core/store.js) no conoce la interfaz: acá se le dice cómo redibujar y cómo avisar. */
+Store.ui = { render: () => App.render(), notify: (message, options) => Toast.show(message, options) };
 
 export async function boot() {
   // Link de mudanza desde la dirección vieja: guardar esos datos antes de leer la copia del navegador
@@ -106,6 +111,7 @@ window.__numo = Object.assign(
   appEvents,
   appRouter,
   appState,
+  appTransfer,
   config,
   coreDemo,
   coreDolar,
@@ -142,6 +148,7 @@ window.__numo = Object.assign(
   uiMonthChart,
   uiMotion,
   uiQuickEntry,
+  uiSharedUi,
   uiTheme,
   uiToast,
   viewsCompartidos,

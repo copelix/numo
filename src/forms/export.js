@@ -1,6 +1,6 @@
 import { collect, fileName, PARTS, PERIODS, span } from "../core/export.js";
 import { Store } from "../core/store.js";
-import { Transfer } from "../core/transfer.js";
+import { Transfer } from "../app/transfer.js";
 import { Dates } from "../lib/dates.js";
 import { attrs, html } from "../lib/html.js";
 import { $, $$ } from "../lib/utils.js";

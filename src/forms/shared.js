@@ -22,6 +22,7 @@ import { Cloud } from "../sync/cloud.js";
 import { SharedCloud } from "../sync/shared-cloud.js";
 import { Sync } from "../sync/sync.js";
 import { Forms } from "./index.js";
+import { SharedUI } from "../ui/shared-ui.js";
 import { Dates } from "../lib/dates.js";
 import { attrs, html } from "../lib/html.js";
 import { $, $$, numberText, toNumber, uid } from "../lib/utils.js";
@@ -453,7 +454,7 @@ export const SharedForms = {
         const toSelect = $('select[name="to"]', form);
         const show = () => {
           const m = ev.members.find(x => x.id === toSelect.value);
-          const details = Shared.payDetailsHTML(m);
+          const details = SharedUI.payDetails(m);
           $("[data-pay-details]", form).innerHTML = String(
             details ? html`<span class="small muted">Datos de ${m.name}</span>${details}` : "",
           );

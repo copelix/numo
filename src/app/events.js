@@ -5,7 +5,7 @@ import { UIState } from "./state.js";
 import { Dolar } from "../core/dolar.js";
 import { IpcSync } from "../core/inflation.js";
 import { Store } from "../core/store.js";
-import { Transfer } from "../core/transfer.js";
+import { Transfer } from "./transfer.js";
 import { Forms } from "../forms/index.js";
 import { $, debounce } from "../lib/utils.js";
 import { Sync } from "../sync/sync.js";
