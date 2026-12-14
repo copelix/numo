@@ -91,7 +91,7 @@ export const JoinForms = {
           <label class="check"><input type="radio" name="who" value=""${attrs({ checked: !free.length })}><span>Otra persona</span></label>
         </fieldset>
         <div class="field--full" data-new-name${attrs({ hidden: Boolean(free.length) })}>
-          ${Field.input({ label: "Tu nombre", name: "name", maxlength: 30, autocomplete: "given-name", full: true })}
+          ${Field.input({ label: "Tu nombre", name: "name", value: Cloud.name ?? "", maxlength: 30, autocomplete: "given-name", full: true })}
         </div>
         <p class="form-error field--full" role="alert" data-join-error></p>
       </div>`,

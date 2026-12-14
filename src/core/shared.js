@@ -10,6 +10,17 @@ import { Dates } from "../lib/dates.js";
 /** La web de Numo, para invitar a usarla desde el resumen que se manda al grupo. */
 export const APP_URL = "https://numo.net.ar";
 
+/**
+ * Datos para cobrar de cada miembro, en el orden en que se muestran. Las claves vienen de cuando
+ * eran Mercado Pago, Venmo y Zelle: se mantienen para no tocar lo guardado ni la base (Supabase),
+ * y cada una pasó a un campo más amplio.
+ */
+export const PAY_FIELDS = [
+  { key: "mp", label: "Alias, CBU o CVU" },
+  { key: "venmo", label: "PayPal o Venmo" },
+  { key: "zelle", label: "Mail o celular" },
+];
+
 export const Shared = {
   find(id) {
     return Store.state.shared.find(x => x.id === id) ?? null;
@@ -21,6 +32,30 @@ export const Shared = {
   me: ev => ev.cloud?.me ?? ev.members[0].id,
   /** ¿Sos el dueño? En un grupo que no se compartió entre cuentas, siempre. */
   isOwner: ev => !ev.cloud || ev.cloud.role === "owner",
+  /** ¿Tu miembro tiene el nombre de siempre ("Yo"), el que se usa sin cuenta? */
+  isPlaceholderName: name => /^\s*yo\s*$/i.test(String(name ?? "")),
+  /**
+   * Pone tu nombre de la cuenta en tu miembro de los grupos compartidos de los que sos dueño, así
+   * los demás no ven "Yo". Solo cambia "Yo" o el nombre anterior de la cuenta (si lo cambiaste
+   * desde Cuenta); un nombre que escribiste a mano en el grupo se respeta. Devuelve cuántos cambió.
+   */
+  applyMyName(state, name, previous = "") {
+    const next = String(name ?? "")
+      .trim()
+      .slice(0, 30);
+    if (!next) return 0;
+    let changed = 0;
+    for (const ev of state.shared) {
+      if (ev.cloud?.role !== "owner") continue;
+      const mine = ev.members.find(m => m.id === this.me(ev));
+      if (!mine || mine.name === next) continue;
+      if (this.isPlaceholderName(mine.name) || (previous && mine.name === previous)) {
+        mine.name = next;
+        changed++;
+      }
+    }
+    return changed;
+  },
   /** ¿Podés cambiar o borrar este gasto o pago? El dueño, todo; un invitado, solo lo que cargó él. */
   canEdit(ev, entry) {
     return this.isOwner(ev) || (Boolean(entry?.by) && entry.by === Cloud.userId);

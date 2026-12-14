@@ -123,14 +123,14 @@ export const CompartidosViews = {
         }${owner && html`<button type="button" class="btn" data-action="edit-shared" data-id="${ev.id}">Editar</button>`}${
           ev.cloud &&
           !owner &&
-          html`<button type="button" class="btn" data-action="edit-shared-member" data-id="${me}" data-event="${ev.id}">Mis datos para pagar</button>
+          html`<button type="button" class="btn" data-action="edit-shared-member" data-id="${me}" data-event="${ev.id}">Mis datos para cobrar</button>
           <button type="button" class="btn btn--ghost" data-action="leave-group" data-id="${ev.id}">Salir del grupo</button>`
         }`,
         back: ["compartidos", "Compartidos"],
       })}
       <div class="people section" aria-label="Personas: tocá una para cargar sus datos para pagarle">${ev.members.map(
         m =>
-          html`<button type="button" class="person person--button" data-action="edit-shared-member" data-id="${m.id}" data-event="${ev.id}" title="Datos para pagarle a ${m.name}">${m.name}${m.id === me && " (vos)"}${m.pay && html` ${icon("card", 14)}`}</button>`,
+          html`<button type="button" class="person person--button" data-action="edit-shared-member" data-id="${m.id}" data-event="${ev.id}" title="${m.id === me ? "Tus datos para cobrar" : `Datos para pagarle a ${m.name}`}">${m.name}${m.id === me && " (vos)"}${m.pay && html` ${icon("card", 14)}`}</button>`,
       )}</div>
       <div class="grid grid--wide section">
         <section class="card">

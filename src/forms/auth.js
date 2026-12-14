@@ -1,5 +1,9 @@
+import { App } from "../app/app.js";
 import { Forms } from "./index.js";
+import { Shared } from "../core/shared.js";
+import { Store } from "../core/store.js";
 import { html } from "../lib/html.js";
+import { Storage } from "../lib/storage.js";
 import { $ } from "../lib/utils.js";
 import { Captcha } from "../sync/captcha.js";
 import { Cloud } from "../sync/cloud.js";
@@ -12,6 +16,16 @@ import { Toast } from "../ui/toast.js";
 let recovery = null;
 /** La verificación anti-robots de la ventana abierta (una por ventana). */
 let captcha = Captcha.mount(null);
+/** En este dispositivo ya preguntamos "¿Cómo te llamás?" a esta cuenta (se pregunta una sola vez). */
+const NAME_ASKED_KEY = "numo:name-asked";
+
+/** Pone tu nombre en tus grupos compartidos (solo si alguno tiene "Yo" o tu nombre anterior). */
+function applyMyName(name, previous = "") {
+  if (!name || Shared.applyMyName({ shared: structuredClone(Store.state.shared) }, name, previous) === 0) return;
+  Store.commit(state => {
+    Shared.applyMyName(state, name, previous);
+  });
+}
 
 export const AuthForms = {
   /** Crear cuenta o entrar (solo en la web con cuentas de Numo). */
@@ -160,6 +174,78 @@ export const AuthForms = {
       return;
     }
     this.newPassword();
+  },
+
+  /** Tenés una cuenta de Numo con mail: tu nombre se guarda ahí. Sin cuenta, todo sigue con "Yo". */
+  hasAccount: () => Sync.provider === "numo" && Cloud.signedIn && !Cloud.isAnonymous,
+
+  /**
+   * Tu nombre de la cuenta, para tu miembro en los grupos. Si la cuenta no tiene uno, lo pide una
+   * sola vez ("¿Cómo te llamás?"). Devuelve "" sin cuenta, sin conexión o si dejás la pregunta para después.
+   */
+  async myName() {
+    if (!this.hasAccount()) return "";
+    try {
+      await Cloud.loadName();
+    } catch {
+      return "";
+    }
+    if (Cloud.name) {
+      applyMyName(Cloud.name);
+      return Cloud.name;
+    }
+    if (Storage.read(NAME_ASKED_KEY) === Cloud.userId) return "";
+    Storage.write(NAME_ASKED_KEY, Cloud.userId);
+    return this.editName({ first: true });
+  },
+
+  /** "¿Cómo te llamás?" o cambiar tu nombre desde Cuenta. Devuelve el nombre guardado, o "" si se cerró. */
+  editName({ first = false } = {}) {
+    return new Promise(resolve => {
+      let saved = "";
+      Modal.open({
+        title: first ? "¿Cómo te llamás?" : "Tu nombre",
+        description:
+          "Es como te ven los demás en los grupos compartidos. Se guarda en tu cuenta y sirve en todos tus dispositivos.",
+        cancelLabel: first ? "Ahora no" : "Cancelar",
+        body: html`<div class="form-grid">
+          ${Field.input({ label: "Tu nombre", name: "name", value: Cloud.name || Cloud.suggestedName(), required: true, maxlength: 30, autocomplete: "given-name", full: true })}
+          <p class="form-error field--full" role="alert" data-name-error></p>
+        </div>`,
+        focus: 'input[name="name"]',
+        onClose: () => resolve(saved),
+        onSubmit: (data, form) => {
+          const button = $('button[type="submit"]', form.closest("dialog"));
+          const error = $("[data-name-error]", form);
+          const name = Cloud.cleanName(data.name);
+          if (button.disabled) return false;
+          if (!name) {
+            error.textContent = "Escribí tu nombre.";
+            return false;
+          }
+          const previous = Cloud.name ?? "";
+          button.disabled = true;
+          error.textContent = "";
+          Cloud.setName(name)
+            .then(value => {
+              saved = value;
+              applyMyName(value, previous);
+              Modal.close("submit");
+              Toast.show(`Listo: te ven como ${value} en los grupos compartidos.`);
+              App.render();
+            })
+            .catch(err => {
+              if (!form.isConnected) return;
+              error.textContent =
+                err?.code === "unavailable"
+                  ? "Sin conexión: probá de nuevo en un rato."
+                  : "No se pudo guardar. Probá de nuevo en un rato.";
+              button.disabled = false;
+            });
+          return false;
+        },
+      });
+    });
   },
 
   newPassword() {

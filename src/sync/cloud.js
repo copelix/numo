@@ -32,6 +32,36 @@ export const Cloud = {
   get isAnonymous() {
     return Boolean(this.session?.user?.anonymous);
   },
+  /** Tu nombre guardado en la cuenta ("" si no tiene; undefined si todavía no lo consultamos). */
+  get name() {
+    return this.session?.user?.name;
+  },
+  /** Un nombre prolijo: sin espacios de más y hasta 30 letras, como los miembros de un grupo. */
+  cleanName(value) {
+    return String(value ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 30);
+  },
+  /** El nombre que se propone la primera vez: lo de antes de la @ del mail ("mateo.c" → "Mateo.c"). */
+  suggestedName(email = this.email) {
+    const local = String(email ?? "").split("@")[0];
+    return this.cleanName(local.charAt(0).toUpperCase() + local.slice(1));
+  },
+  /** Trae tu nombre de la cuenta si todavía no lo sabemos (sesiones de antes de que existiera). */
+  async loadName() {
+    if (this.name !== undefined) return this.name;
+    const user = await this.request("/auth/v1/user");
+    this.keep({ ...this.session, user: { ...user, user_metadata: user?.user_metadata ?? {} } });
+    return this.name;
+  },
+  /** Guarda tu nombre en la cuenta (metadata del usuario), así sirve en todos tus dispositivos. */
+  async setName(value) {
+    const name = this.cleanName(value);
+    const user = await this.request("/auth/v1/user", { method: "PUT", body: { data: { name } } });
+    this.keep({ ...this.session, user: { ...user, user_metadata: user?.user_metadata ?? { name } } });
+    return this.name;
+  },
 
   restore() {
     const saved = Storage.read(this.SESSION_KEY);
@@ -54,6 +84,12 @@ export const Cloud = {
         email: data.user?.email ?? this.session?.user?.email ?? "",
         // Entró sin cuenta (con un link para sumarse a un grupo): no tiene mail ni contraseña
         anonymous: Boolean(data.user?.is_anonymous ?? this.session?.user?.anonymous),
+        // Tu nombre (metadata de la cuenta). Sin el dato todavía, queda sin definir y se consulta al necesitarlo.
+        name: data.user?.user_metadata
+          ? Cloud.cleanName(data.user.user_metadata.name)
+          : data.user?.id && data.user.id !== this.session?.user?.id
+            ? undefined
+            : this.session?.user?.name,
       },
     };
     Storage.write(this.SESSION_KEY, this.session);

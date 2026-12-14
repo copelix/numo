@@ -203,6 +203,12 @@ export const Sync = {
       setTimeout(() => this.retryStart(cache), 8000);
       return;
     }
+    // Sesiones de antes de que la cuenta guardara tu nombre: se consulta una vez, sin apuro
+    if (this.provider === "numo" && !Cloud.isAnonymous && Cloud.name === undefined)
+      Cloud.loadName().then(
+        () => this.ui.render(),
+        () => {},
+      );
 
     const local = Store.state;
     const localIsMine = cache?.uid === this.uid;

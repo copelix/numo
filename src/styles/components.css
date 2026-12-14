@@ -2115,3 +2115,18 @@ input[list]::-webkit-calendar-picker-indicator {
   font-family: var(--mono);
   font-size: 13px;
 }
+
+/* Tu nombre en los grupos, dentro de "Tu cuenta de Numo" */
+.account-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.account-name > span {
+  display: grid;
+  min-width: 0;
+}
+.account-name strong {
+  overflow-wrap: anywhere;
+}

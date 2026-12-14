@@ -146,7 +146,11 @@ export const Actions = {
     UIState.sharedId = id;
     if (Router.current() === "compartido") App.render({ resetScroll: true });
     else Router.go("compartido");
+    // Un grupo tuyo ya compartido donde figurás como "Yo": que los demás vean tu nombre
+    const ev = Shared.find(id);
+    if (ev?.cloud?.role === "owner" && Shared.isPlaceholderName(Shared.name(ev, Shared.me(ev)))) Forms.myName();
   },
+  "edit-my-name": () => Forms.editName(),
   "edit-shared": id => Forms.shared(id),
   "add-shared-item": id => Forms.sharedItem(id),
   "edit-shared-item": (id, el) => Forms.sharedItem(el.dataset.event, id),

@@ -580,6 +580,79 @@ test("gastos compartidos en varias monedas: cada gasto en su moneda, saldos por 
   expect(errors).toEqual([]);
 });
 
+test("datos para cobrar: lo guardado como Mercado Pago, Venmo y Zelle aparece en los campos nuevos", async ({
+  context,
+}) => {
+  const { page, errors } = await open(context, new Map());
+  const modal = page.locator("#modal");
+  // Un grupo guardado antes del cambio, con las claves de siempre (mp, venmo, zelle)
+  await app(page, n => {
+    n.Store.commit(state => {
+      state.shared.push(
+        n.Schema.sharedEvent({
+          id: "g-pay",
+          name: "Cena",
+          currency: "ARS",
+          members: [
+            { id: "m1", name: "Yo", pay: { mp: "mateo.c.mp", venmo: "@mateo", zelle: "mateo@mail.com" } },
+            { id: "m2", name: "Ana", pay: { mp: "0000003100012345678901" } },
+          ],
+          items: [
+            {
+              id: "i1",
+              description: "Pizza",
+              amount: 20000,
+              payers: [{ m: "m2", amount: 20000 }],
+              split: { mode: "equal", among: ["m1", "m2"] },
+            },
+          ],
+          payments: [],
+        }),
+      );
+    });
+    n.UIState.sharedId = "g-pay";
+    n.Router.go("compartido");
+  });
+
+  // Tus datos: el título habla de vos y cada dato viejo está en su campo nuevo, en este orden
+  await page.getByRole("button", { name: "Yo (vos)" }).click();
+  await expect(modal.locator(".modal__title")).toHaveText("Tus datos para cobrar");
+  const labels = await modal.locator(".field > span:first-child").allTextContents();
+  expect(labels).toEqual(["Alias, CBU o CVU", "PayPal o usuario de Venmo", "Mail o celular"]);
+  await expect(modal.getByLabel("Alias, CBU o CVU")).toHaveValue("mateo.c.mp");
+  await expect(modal.getByLabel("PayPal o usuario de Venmo")).toHaveValue("@mateo");
+  await expect(modal.getByLabel("Mail o celular")).toHaveValue("mateo@mail.com");
+  await expect(modal.getByLabel("Alias, CBU o CVU")).toHaveAttribute("placeholder", "nombre.apellido.mp o 22 dígitos");
+  await expect(modal.getByLabel("PayPal o usuario de Venmo")).toHaveAttribute(
+    "placeholder",
+    "@usuario o mail de PayPal",
+  );
+  await expect(modal.getByLabel("Mail o celular")).toHaveAttribute("placeholder", "mail o +54 9 11 …");
+  // Guardar sin tocar nada no pierde nada; borrar uno lo saca
+  await modal.getByLabel("PayPal o usuario de Venmo").fill("");
+  await modal.locator('button[type="submit"]').click();
+  await expect(page.locator(".toast")).toContainText("Guardaste tus datos para cobrar");
+  expect(await app(page, n => n.Shared.find("g-pay").members[0].pay)).toEqual({
+    mp: "mateo.c.mp",
+    zelle: "mateo@mail.com",
+  });
+
+  // Los de otra persona siguen diciendo su nombre
+  await page.getByRole("button", { name: "Ana", exact: true }).click();
+  await expect(modal.locator(".modal__title")).toHaveText("Datos para pagarle a Ana");
+  await expect(modal.getByLabel("Alias, CBU o CVU")).toHaveValue("0000003100012345678901");
+  await modal.getByRole("button", { name: "Cancelar" }).click();
+
+  // Al saldar: se ve solo lo que Ana cargó, con el nombre nuevo y su botón de copiar
+  const row = page.locator(".item", { hasText: "Yo → Ana" });
+  await expect(row).toContainText("Alias, CBU o CVU");
+  await expect(row).toContainText("0000003100012345678901");
+  await expect(row).not.toContainText("Mail o celular");
+  await expect(row).not.toContainText("Mercado Pago");
+  await expect(row.getByRole("button", { name: "Copiar Alias, CBU o CVU de Ana" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("dividir por porcentajes con propina, varios pagadores, datos para pagar y pago parcial", async ({ context }) => {
   const { page, errors } = await open(context, new Map());
   const modal = page.locator("#modal");
@@ -642,7 +715,7 @@ test("dividir por porcentajes con propina, varios pagadores, datos para pagar y 
   // Yo le debo a Ana: se ven sus datos para copiar, y se registra un pago parcial
   const row = page.locator(".item", { hasText: "Yo → Ana" });
   await expect(row).toContainText("ana.lopez.mp");
-  await expect(row.getByRole("button", { name: /Copiar Mercado Pago de Ana/ })).toBeVisible();
+  await expect(row.getByRole("button", { name: /Copiar Alias, CBU o CVU de Ana/ })).toBeVisible();
   await row.getByRole("button", { name: "Registrar pago" }).click();
   await expect(modal.locator('input[name="amount"]')).not.toHaveValue("");
   await modal.locator('input[name="amount"]').fill("2000");
