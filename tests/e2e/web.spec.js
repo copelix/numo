@@ -438,6 +438,9 @@ test("tu nombre: sin cuenta sigue «Yo»; con cuenta se pregunta una vez, va a t
   await modal.locator('input[name="name"]').fill("Viaje");
   await modal.locator('input[name="more"]').fill("Ana, Leo");
   await modal.locator('button[type="submit"]').click();
+  // Al crear el grupo se abre solo "Agregar" para cargar el primer gasto: se deja para después
+  await expect(modal.locator(".modal__title")).toHaveText("Agregar a “Viaje”");
+  await modal.getByRole("button", { name: "Cancelar" }).click();
   await expect(modal).not.toBeVisible();
   const viaje = await app(page, n => n.Store.state.shared.find(g => g.name === "Viaje").members.map(m => m.name));
   expect(viaje).toEqual(["Mateo", "Ana", "Leo"]);
