@@ -128,6 +128,7 @@ export function fakeSupabase({ expiresIn = 3600, captcha = false } = {}) {
     invites: [], // { token, group_id, expires_at, max_uses, uses, revoked }
     anonymous: true, // ¿está activado el ingreso sin cuenta?
     recoveries: [], // mails de "olvidé mi contraseña"
+    userUpdates: [], // cambios en la metadata de la cuenta (tu nombre)
     captcha, // ¿Supabase exige la verificación anti-robots (Turnstile)?
     captchaIssued: [], // tokens que dio el Turnstile simulado
     captchaUsed: [], // tokens que llegaron a Supabase (cada uno sirve una vez)
@@ -146,6 +147,8 @@ export function fakeSupabase({ expiresIn = 3600, captcha = false } = {}) {
     const s = session(db.users.get(email).id, email);
     return `#access_token=${s.access_token}&expires_at=${s.expires_at}&expires_in=${s.expires_in}&refresh_token=${s.refresh_token}&token_type=bearer&type=recovery`;
   };
+  /** La metadata de la cuenta, como la devuelve Supabase: { name } si se guardó un nombre. */
+  const metadata = id => ({ ...[...db.users.values()].find(u => u.id === id)?.metadata });
   const session = (id, email) => {
     const access = `at_${Math.random().toString(36).slice(2)}`;
     const refresh = `rt_${Math.random().toString(36).slice(2)}`;
@@ -156,7 +159,7 @@ export function fakeSupabase({ expiresIn = 3600, captcha = false } = {}) {
       refresh_token: refresh,
       expires_in: expiresIn,
       expires_at: Math.floor(Date.now() / 1000) + expiresIn,
-      user: { id, email },
+      user: { id, email, user_metadata: metadata(id) },
     };
   };
   const reply = (route, status, body) =>
@@ -237,7 +240,14 @@ export function fakeSupabase({ expiresIn = 3600, captcha = false } = {}) {
     }
     if (url.pathname === "/auth/v1/user" && req.method() === "GET") {
       const entry = [...db.users].find(([, u]) => u.id === uid);
-      return reply(route, 200, { id: uid, email: entry?.[0] ?? "", is_anonymous: false });
+      return reply(route, 200, { id: uid, email: entry?.[0] ?? "", is_anonymous: false, user_metadata: metadata(uid) });
+    }
+    // Guardar datos de la cuenta (tu nombre): Supabase los suma a la metadata del usuario
+    if (url.pathname === "/auth/v1/user" && req.method() === "PUT" && body.data) {
+      const entry = [...db.users].find(([, u]) => u.id === uid);
+      entry[1].metadata = { ...entry[1].metadata, ...body.data };
+      db.userUpdates.push({ uid, data: body.data });
+      return reply(route, 200, { id: uid, email: entry[0], is_anonymous: false, user_metadata: metadata(uid) });
     }
     if (url.pathname === "/auth/v1/user" && req.method() === "PUT" && !body.email) {
       const entry = [...db.users].find(([, u]) => u.id === uid);

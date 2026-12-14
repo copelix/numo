@@ -307,7 +307,8 @@ test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y
   expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(false);
 
   // Ana carga sus datos para que le paguen
-  await ana.getByRole("button", { name: "Mis datos para pagar" }).click();
+  await ana.getByRole("button", { name: "Mis datos para cobrar" }).click();
+  await expect(modal.locator(".modal__title")).toHaveText("Tus datos para cobrar");
   await ana.fill('input[name="mp"]', "ana.mp");
   await ana.locator('.modal button[type="submit"]').click();
   await expect
@@ -380,6 +381,115 @@ test("quien ya había entrado sin cuenta puede guardar un mail", async ({ browse
   await page.locator('.modal button[type="submit"]').click();
   await expect(page.locator(".toast")).toContainText("ana@ejemplo.com");
   expect(await app(page, n => n.Cloud.isAnonymous)).toBe(false);
+  await b.close();
+});
+
+test("tu nombre: sin cuenta sigue «Yo»; con cuenta se pregunta una vez, va a tus grupos y sirve en otro dispositivo", async ({
+  browser,
+}) => {
+  const supabase = fakeSupabase();
+  const a = await browser.newContext();
+  const { page, errors } = await open(a, supabase);
+  const modal = page.locator("#modal");
+  await app(page, n => n.Store.commit(s => n.Demo.remove(s)));
+
+  // Sin cuenta: como siempre, tu miembro arranca como "Yo" y no se pregunta nada
+  await app(page, n => {
+    n.Actions["new-shared"]();
+  });
+  await expect(modal.locator(".modal__title")).toHaveText("Nueva cuenta compartida");
+  await expect(modal.locator('input[name="member-new"]')).toHaveValue("Yo");
+  await modal.getByRole("button", { name: "Cancelar" }).click();
+
+  // Un grupo de antes, solo en este dispositivo, donde figurás como "Yo"
+  await app(page, n =>
+    n.Store.commit(state => {
+      state.shared.push(
+        n.Schema.sharedEvent({
+          id: "asado-viejo",
+          name: "Asado",
+          currency: "ARS",
+          members: [
+            { id: "m1", name: "Yo" },
+            { id: "m2", name: "Ana" },
+          ],
+          items: [],
+          payments: [],
+        }),
+      );
+    }),
+  );
+
+  await signUp(page, "mateo.c@ejemplo.com", "clave-segura-1");
+  await expect.poll(() => app(page, n => `${n.Sync.provider}/${n.Sync.status}`)).toBe("numo/synced");
+
+  // Con cuenta y sin nombre guardado: "¿Cómo te llamás?", con lo de antes de la @
+  await app(page, n => {
+    n.Actions["new-shared"]();
+  });
+  await expect(modal.locator(".modal__title")).toHaveText("¿Cómo te llamás?");
+  await expect(modal.locator('input[name="name"]')).toHaveValue("Mateo.c");
+  await modal.locator('input[name="name"]').fill("Mateo");
+  await modal.locator('button[type="submit"]').click();
+  // Se guarda en la cuenta (metadata del usuario) y el grupo arranca con tu nombre
+  await expect(modal.locator(".modal__title")).toHaveText("Nueva cuenta compartida");
+  await expect(modal.locator('input[name="member-new"]')).toHaveValue("Mateo");
+  expect(supabase.db.userUpdates.map(u => u.data)).toEqual([{ name: "Mateo" }]);
+  await modal.locator('input[name="name"]').fill("Viaje");
+  await modal.locator('input[name="more"]').fill("Ana, Leo");
+  await modal.locator('button[type="submit"]').click();
+  // Al crear el grupo se abre solo "Agregar" para cargar el primer gasto: se deja para después
+  await expect(modal.locator(".modal__title")).toHaveText("Agregar a “Viaje”");
+  await modal.getByRole("button", { name: "Cancelar" }).click();
+  await expect(modal).not.toBeVisible();
+  const viaje = await app(page, n => n.Store.state.shared.find(g => g.name === "Viaje").members.map(m => m.name));
+  expect(viaje).toEqual(["Mateo", "Ana", "Leo"]);
+
+  // La segunda vez ya no pregunta
+  await app(page, n => {
+    n.Actions["new-shared"]();
+  });
+  await expect(modal.locator(".modal__title")).toHaveText("Nueva cuenta compartida");
+  await expect(modal.locator('input[name="member-new"]')).toHaveValue("Mateo");
+  await modal.getByRole("button", { name: "Cancelar" }).click();
+
+  // Al compartir el grupo viejo, los demás te ven como "Mateo", no como "Yo"; para vos sigue "(vos)"
+  await app(page, n => n.Actions["open-shared"]("asado-viejo"));
+  await page.getByRole("button", { name: "Compartir" }).click();
+  await modal.getByRole("button", { name: "Compartir" }).click();
+  await expect(page.locator(".toast")).toContainText("mandá el link para invitar");
+  await modal.getByRole("button", { name: "Listo" }).click();
+  const groupId = [...supabase.db.groups.keys()][0];
+  expect(supabase.db.groups.get(groupId).data.members.map(m => m.name)).toEqual(["Mateo", "Ana"]);
+  await expect(page.locator(".people")).toContainText("Mateo (vos)");
+
+  // Se cambia desde Cuenta, y el grupo compartido se actualiza para todos
+  await app(page, n => n.Router.go("cuenta"));
+  await expect(page.locator(".account-name")).toContainText("Mateo");
+  await page.locator(".account-name").getByRole("button", { name: "Cambiar" }).click();
+  await expect(modal.locator(".modal__title")).toHaveText("Tu nombre");
+  await modal.locator('input[name="name"]').fill("Mateo C");
+  await modal.locator('button[type="submit"]').click();
+  await expect(page.locator(".account-name")).toContainText("Mateo C");
+  await expect.poll(() => supabase.db.groups.get(groupId).data.members[0].name).toBe("Mateo C");
+  // Los grupos que no compartiste quedan como los dejaste
+  expect(await app(page, n => n.Store.state.shared.find(g => g.name === "Viaje").members[0].name)).toBe("Mateo");
+
+  // En otro dispositivo, la misma cuenta ya sabe tu nombre: no vuelve a preguntar
+  const b = await browser.newContext();
+  const { page: other } = await open(b, supabase);
+  await signUp(other, "mateo.c@ejemplo.com", "clave-segura-1", "auth-login");
+  await expect.poll(() => app(other, n => n.Sync.status)).toBe("synced");
+  const otherModal = other.locator("#modal");
+  await expect(otherModal).not.toBeVisible();
+  await app(other, n => {
+    n.Actions["new-shared"]();
+  });
+  await expect(otherModal.locator(".modal__title")).toHaveText("Nueva cuenta compartida");
+  await expect(otherModal.locator('input[name="member-new"]')).toHaveValue("Mateo C");
+  expect(supabase.db.userUpdates).toHaveLength(2);
+  expect(errors).toEqual([]);
+  await a.close();
   await b.close();
 });
 

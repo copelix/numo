@@ -100,6 +100,9 @@ select test_as('00000000-0000-0000-0000-0000000000b1');
 select public.numo_set_my_pay('22222222-2222-2222-2222-222222222222', '{"mp":"  ana.mp  ","otro":"x"}');
 select test_check((select data->'members'->1->'pay' from public.numo_groups where id = '22222222-2222-2222-2222-222222222222') = '{"mp":"ana.mp"}', 'Ana guarda su alias');
 select test_check((select data->'members'->0 from public.numo_groups where id = '22222222-2222-2222-2222-222222222222') = '{"id":"m1","name":"Mateo"}', 'no toca los datos de otros');
+-- Los tres campos (alias/CBU/CVU, PayPal o Venmo, mail o celular) usan las claves de siempre: mp, venmo y zelle
+select public.numo_set_my_pay('22222222-2222-2222-2222-222222222222', '{"mp":"0000003100012345678901","venmo":"ana@paypal.com","zelle":"+54 9 11 5555-0000"}');
+select test_check((select data->'members'->1->'pay' from public.numo_groups where id = '22222222-2222-2222-2222-222222222222') = '{"mp":"0000003100012345678901","venmo":"ana@paypal.com","zelle":"+54 9 11 5555-0000"}', 'Ana guarda los tres datos para cobrar');
 select public.numo_set_my_pay('22222222-2222-2222-2222-222222222222', '{}');
 select test_check((select data->'members'->1 ? 'pay' from public.numo_groups where id = '22222222-2222-2222-2222-222222222222') = false, 'vaciarlos los borra');
 

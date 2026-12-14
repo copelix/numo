@@ -154,6 +154,11 @@ export const PartsViews = {
             : html`<p>Entraste como <strong>${Cloud.email}</strong>. Tus datos se guardan en tu cuenta y se sincronizan entre todos los dispositivos donde entres.</p>`
         }
         <p class="small muted" style="margin-top:8px">Solo vos los ves. También quedan en este dispositivo, así la app abre sin internet.</p>
+        ${
+          !Cloud.isAnonymous &&
+          html`<p class="account-name section"><span><span class="small muted">Tu nombre en los grupos compartidos</span><strong data-my-name>${Cloud.name || "Sin cargar"}</strong></span>
+          <button type="button" class="btn btn--compact" data-action="edit-my-name">${Cloud.name ? "Cambiar" : "Cargar"}</button></p>`
+        }
         <p class="small" style="margin-top:12px" data-sync-status>${Sync.statusLabel()}</p>
         <div class="btn-row section">
           <button type="button" class="btn" data-action="sync-now">Guardar ahora</button>

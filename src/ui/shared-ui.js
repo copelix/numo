@@ -1,3 +1,4 @@
+import { PAY_FIELDS } from "../core/shared.js";
 import { html } from "../lib/html.js";
 import { $ } from "../lib/utils.js";
 import { Modal } from "./modal.js";
@@ -5,14 +6,16 @@ import { Toast } from "./toast.js";
 
 /* Partes de pantalla de los gastos compartidos (la lógica está en core/shared.js). */
 export const SharedUI = {
-  /** Los datos para pagarle a alguien, con un botón para copiar cada uno. */
+  /** Los datos para pagarle a alguien, con un botón para copiar cada uno. Los vacíos no se muestran. */
   payDetails(member) {
-    const labels = { mp: "Mercado Pago", venmo: "Venmo", zelle: "Zelle" };
-    const entries = Object.entries(member?.pay ?? {});
+    const entries = PAY_FIELDS.filter(f => String(member?.pay?.[f.key] ?? "").trim()).map(f => [
+      f.label,
+      member.pay[f.key].trim(),
+    ]);
     if (!entries.length) return "";
     return html`<ul class="pay-details">${entries.map(
-      ([k, v]) => html`<li><span class="small muted">${labels[k]}</span><span class="pay-details__value">${v}</span>
-        <button type="button" class="btn btn--compact" data-action="copy-text" data-id="${v}" aria-label="Copiar ${labels[k]} de ${member.name}">Copiar</button></li>`,
+      ([label, v]) => html`<li><span class="small muted">${label}</span><span class="pay-details__value">${v}</span>
+        <button type="button" class="btn btn--compact" data-action="copy-text" data-id="${v}" aria-label="Copiar ${label} de ${member.name}">Copiar</button></li>`,
     )}</ul>`;
   },
 

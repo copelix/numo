@@ -5,7 +5,7 @@ import { Finance } from "../core/finance.js";
 import { FX } from "../core/fx.js";
 import { Money } from "../core/money.js";
 import { Schema } from "../core/schema.js";
-import { Shared } from "../core/shared.js";
+import { PAY_FIELDS, Shared } from "../core/shared.js";
 import { SharedPersonal } from "../core/shared-personal.js";
 import * as Split from "../core/split.js";
 import {
@@ -37,14 +37,16 @@ const nextMemberId = members => `m${Math.max(0, ...members.map(m => Number(m.id.
 
 export const SharedForms = {
   /** Cuenta compartida (crear o editar personas, moneda y tipo de dólar). */
-  shared(id) {
-    const st = Store.state;
+  async shared(id) {
     const existing = id ? Shared.find(id) : null;
     if (id && !existing) return;
     if (existing && !Shared.isOwner(existing)) {
       Toast.show("Solo el dueño cambia los datos del grupo.");
       return;
     }
+    // Con cuenta, tu miembro arranca con tu nombre (la primera vez se pregunta); sin cuenta, "Yo"
+    const myName = existing ? "" : await Forms.myName();
+    const st = Store.state;
     // A quién no se puede sacar: tiene gastos o pagos
     const used = new Set(
       existing
@@ -79,7 +81,7 @@ export const SharedForms = {
             : Field.input({
                 label: "Tu nombre",
                 name: "member-new",
-                value: "Yo",
+                value: myName || "Yo",
                 maxlength: 30,
                 required: true,
                 autocomplete: "off",
@@ -373,7 +375,7 @@ export const SharedForms = {
     update();
   },
 
-  /** Datos para pagarle a un miembro: alias de Mercado Pago, usuario de Venmo o Zelle. Solo para copiar. */
+  /** Datos para cobrar de un miembro: alias, CBU o CVU; PayPal o Venmo; mail o celular. Solo para copiar. */
   sharedMember(eventId, memberId) {
     const ev = Shared.find(eventId);
     const member = ev?.members.find(m => m.id === memberId);
@@ -385,17 +387,37 @@ export const SharedForms = {
       return;
     }
     const pay = member.pay ?? {};
+    const mine = memberId === Shared.me(ev);
+    // Las claves (mp, venmo, zelle) son las de siempre: lo ya guardado aparece en su campo nuevo
+    const fields = {
+      mp: {
+        label: "Alias, CBU o CVU",
+        placeholder: "nombre.apellido.mp o 22 dígitos",
+        hint: "De cualquier banco o billetera.",
+      },
+      venmo: { label: "PayPal o usuario de Venmo", placeholder: "@usuario o mail de PayPal" },
+      zelle: { label: "Mail o celular", placeholder: "mail o +54 9 11 …", hint: "Para Zelle u otra transferencia." },
+    };
     Modal.open({
-      title: `Datos para pagarle a ${member.name}`,
+      title: mine ? "Tus datos para cobrar" : `Datos para pagarle a ${member.name}`,
       description: "Se muestran al saldar, con un botón para copiar. Numo no hace pagos.",
-      body: html`<div class="form-grid">
-        ${Field.input({ label: "Alias o CVU de Mercado Pago", name: "mp", value: pay.mp ?? "", maxlength: 60, autocomplete: "off", placeholder: "nombre.apellido.mp", full: true })}
-        ${Field.input({ label: "Usuario de Venmo", name: "venmo", value: pay.venmo ?? "", maxlength: 60, autocomplete: "off", placeholder: "@usuario", full: true })}
-        ${Field.input({ label: "Zelle (mail o teléfono)", name: "zelle", value: pay.zelle ?? "", maxlength: 60, autocomplete: "off", full: true })}
-      </div>`,
+      body: html`<div class="form-grid">${PAY_FIELDS.map(({ key }) =>
+        Field.input({
+          label: fields[key].label,
+          name: key,
+          value: pay[key] ?? "",
+          maxlength: 60,
+          autocomplete: "off",
+          autocapitalize: "off",
+          spellcheck: "false",
+          placeholder: fields[key].placeholder,
+          hint: fields[key].hint ?? "",
+          full: true,
+        }),
+      )}</div>`,
       onSubmit: (data, form) => {
         const next = {};
-        for (const k of ["mp", "venmo", "zelle"]) if (data[k].trim()) next[k] = data[k].trim().slice(0, 60);
+        for (const { key } of PAY_FIELDS) if (data[key].trim()) next[key] = data[key].trim().slice(0, 60);
         const apply = () =>
           Store.commit(state => {
             const g = state.shared.find(x => x.id === eventId);
@@ -406,7 +428,7 @@ export const SharedForms = {
           });
         if (!viaBase) {
           apply();
-          Toast.show(`Guardaste los datos de ${member.name}.`);
+          Toast.show(mine ? "Guardaste tus datos para cobrar." : `Guardaste los datos de ${member.name}.`);
           return;
         }
         // Un invitado no puede cambiar los datos del grupo: lo suyo va por una función de la base
@@ -514,6 +536,11 @@ export const SharedForms = {
     });
     if (!ok) return;
     const me = Shared.me(ev);
+    // Los demás te ven con tu nombre de la cuenta, no como "Yo"
+    const myName = Shared.isPlaceholderName(Shared.name(ev, me)) ? await Forms.myName() : "";
+    const members = ev.members.map(m =>
+      m.id === me && myName && Shared.isPlaceholderName(m.name) ? { ...m, name: myName } : m,
+    );
     // En la base el grupo necesita un id con formato UUID; los grupos viejos pueden tener otro
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ev.id);
     const id = isUuid ? ev.id : crypto.randomUUID();
@@ -521,6 +548,7 @@ export const SharedForms = {
     const draft = {
       ...ev,
       id,
+      members,
       items: ev.items.map(it => ({ ...it, by: owner })),
       payments: ev.payments.map(p => ({ ...p, by: owner })),
     };
@@ -539,6 +567,7 @@ export const SharedForms = {
       const target = state.shared.find(x => x.id === eventId);
       Object.assign(target, {
         id,
+        members,
         items: draft.items,
         payments: draft.payments,
         cloud: {
