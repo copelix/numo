@@ -43,54 +43,76 @@
   font-weight: 500;
 }
 
-/* Tarjeta principal: única pieza con el degradé rojo/azul del sistema */
-.hero {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
+/* Próximo pago: una hoja de calendario, el detalle y el monto */
+.next-pay {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
   margin-bottom: var(--gap);
-  padding: var(--hero-pad);
-  border: var(--hero-border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--hero-shadow);
-  background: var(--hero-bg);
 }
-.hero::after {
-  content: "";
-  display: var(--hero-glow);
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  top: -30%;
-  right: -5%;
-  width: 55%;
-  height: 160%;
-  background: linear-gradient(115deg, transparent 42%, rgba(255, 99, 99, 0.32) 50%, transparent 58%);
-  filter: blur(28px);
+.next-pay--empty {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
-.hero .eyebrow {
+.next-pay__date {
+  display: grid;
+  justify-items: center;
+  width: 60px;
+  padding: 6px 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.next-pay__weekday,
+.next-pay__month {
+  font: 500 11px / 1.4 var(--label-font);
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.next-pay__day {
+  margin: 2px 0;
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--text);
+}
+.next-pay--urgent .next-pay__date {
+  border-color: var(--accent);
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+.next-pay__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.next-pay__label {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.next-pay__label strong {
+  font-weight: 500;
+  color: var(--text);
+}
+.next-pay--urgent .next-pay__label strong {
   color: var(--accent);
 }
-.hero__big {
-  margin: var(--hero-big-margin);
-  font-size: var(--hero-big-size);
-  font-weight: var(--display-weight);
-  line-height: var(--hero-big-line);
-  letter-spacing: var(--hero-big-spacing);
-  text-transform: var(--display-case);
+.next-pay__name {
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
 }
-.hero__detail {
-  font-size: 18px;
+.next-pay__end {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
 }
-.hero__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
-}
-.hero .badge {
-  background: var(--hero-badge-bg);
-  box-shadow: var(--hero-badge-shadow);
+.next-pay__amount {
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* Botones */
@@ -1305,19 +1327,6 @@ form[aria-busy="true"] {
   min-width: 60px;
 }
 
-/* Pie de página técnico */
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 48px;
-  font: var(--meta-weight) var(--meta-font-size) / 1.6 var(--label-font);
-  letter-spacing: var(--meta-spacing);
-  text-transform: var(--nav-case);
-  color: var(--text-2);
-}
-
 @media (prefers-reduced-motion: reduce) {
   /* Quien pide menos movimiento tiene que ganarle a cualquier animación. */
   *,
@@ -1338,6 +1347,11 @@ form[aria-busy="true"] {
   position: relative;
   min-height: 220px;
   touch-action: pan-y;
+  /* Al deslizar el dedo para ver un día, el celular no tiene que seleccionar la tarjeta como texto */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .mchart__svg {
   display: block;

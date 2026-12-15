@@ -1,11 +1,9 @@
-import { CONFIG } from "../config.js";
 import { Finance } from "../core/finance.js";
 import { Money } from "../core/money.js";
 import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
 import { html } from "../lib/html.js";
 import { Storage } from "../lib/storage.js";
-import { capitalize } from "../lib/utils.js";
 import { Backup } from "../sync/backup.js";
 import { Cloud } from "../sync/cloud.js";
 import { Move } from "../sync/move.js";
@@ -110,37 +108,42 @@ export const PartsViews = {
     </div><button type="button" class="btn btn--compact" data-action="clear-demo">Borrar ejemplos</button></div>`;
   },
 
+  /** "Próximo pago": una hoja de calendario con el día, qué se paga y cuánto. Sin degradés ni números gigantes. */
   hero() {
     const upcoming = Finance.upcoming();
     const next = upcoming[0];
     if (!next) {
-      return html`<section class="hero" aria-label="Próximo pago">
-        <p class="eyebrow">Próximo pago</p>
-        <p class="hero__big">Nada pendiente</p>
-        <p class="hero__detail">Agregá tus suscripciones para ver acá qué se viene.</p>
-        <div class="hero__meta"><button type="button" class="btn btn--primary" data-action="new-subscription">Agregar suscripción</button></div>
+      return html`<section class="card next-pay next-pay--empty" aria-label="Próximo pago">
+        <div class="next-pay__body">
+          <p class="next-pay__label">Próximo pago</p>
+          <p class="next-pay__name">Nada pendiente</p>
+          <p class="small muted">Agregá tus suscripciones para ver acá qué se viene.</p>
+        </div>
+        <button type="button" class="btn btn--primary btn--compact" data-action="new-subscription">Agregar</button>
       </section>`;
     }
-    const when = next.days === 0 ? "Hoy" : next.days === 1 ? "Mañana" : `En ${next.days} días`;
+    const date = Dates.parse(next.date);
+    const weekday = date.toLocaleDateString("es-AR", { weekday: "short" }).replace(".", "");
+    const month = date.toLocaleDateString("es-AR", { month: "short" }).replace(".", "");
+    const urgent = next.days <= 1;
     const sameDay = upcoming.filter(p => p.date === next.date).length - 1;
-    return html`<section class="hero" aria-label="Próximo pago">
-      <p class="eyebrow">Próximo pago</p>
-      <p class="hero__big">${when}</p>
-      <p class="hero__detail">${next.name} · <span class="num">${Money.format(next.amount, next.currency)}</span></p>
-      <div class="hero__meta">
-        <span class="badge">${capitalize(Dates.formatLong(next.date))}</span>
-        ${next.paymentMethod && html`<span class="badge">${next.paymentMethod}</span>`}
-        ${sameDay > 0 && html`<span class="badge">+${sameDay} ese día</span>`}
+    const details = [next.paymentMethod, sameDay > 0 ? `+${sameDay} ese día` : ""].filter(Boolean).join(" · ");
+    return html`<section class="card next-pay${urgent ? " next-pay--urgent" : ""}" aria-label="Próximo pago: ${next.name}, ${Dates.relative(next.days)}">
+      <div class="next-pay__date" aria-hidden="true">
+        <span class="next-pay__weekday">${weekday}</span>
+        <span class="next-pay__day">${date.getDate()}</span>
+        <span class="next-pay__month">${month}</span>
+      </div>
+      <div class="next-pay__body">
+        <p class="next-pay__label">Próximo pago · <strong>${Dates.relative(next.days)}</strong></p>
+        <p class="next-pay__name">${next.name}</p>
+        ${details && html`<p class="small muted">${details}</p>`}
+      </div>
+      <div class="next-pay__end">
+        <span class="next-pay__amount num">${Money.format(next.amount, next.currency)}</span>
+        ${next.currency !== Money.base && html`<span class="small muted num">${Money.format(Money.cost(next))}</span>`}
       </div>
     </section>`;
-  },
-
-  footer() {
-    return html`<footer class="meta">
-      <span>Numo v${CONFIG.version}</span><span aria-hidden="true">|</span>
-      <span data-sync-status>${Sync.statusLabel()}</span><span aria-hidden="true">|</span>
-      <span>${Money.base}</span>
-    </footer>`;
   },
 
   accountCard() {

@@ -53,6 +53,45 @@ test("abre y recorre todas las vistas en los dos temas, sin errores ni desbordes
   expect(errors).toEqual([]);
 });
 
+test("Inicio: el próximo pago como hoja de calendario, sin pie técnico, y el gráfico se recorre con el dedo sin seleccionar texto", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const { page, errors } = await open(context, new Map());
+  const next = await app(page, n => n.Finance.upcoming()[0]);
+  const card = page.locator(".next-pay");
+  await expect(card).toBeVisible();
+  await expect(card.locator(".next-pay__name")).toHaveText(next.name);
+  await expect(card.locator(".next-pay__day")).toHaveText(String(Number(next.date.slice(8))));
+  await expect(card).toContainText("Próximo pago");
+  // Sin el degradé de antes ni el pie con la versión y el estado de guardado
+  await expect(page.locator(".hero")).toHaveCount(0);
+  await expect(page.getByText(/Numo v\d/)).toHaveCount(0);
+  // La versión queda en Ajustes generales
+  await app(page, n => n.Router.go("ajustes"));
+  await expect(page.getByText(/^Numo \d/)).toBeVisible();
+  await app(page, n => n.Router.go("inicio"));
+
+  // El gráfico no se selecciona como texto y muestra el día que se toca
+  const chart = page.locator("#month-chart");
+  expect(await chart.evaluate(el => getComputedStyle(el).userSelect)).toBe("none");
+  const box = await chart.locator(".mchart__hit").boundingBox();
+  await chart.locator(".mchart__hit").dispatchEvent("pointerdown", {
+    pointerType: "touch",
+    pointerId: 1,
+    clientX: box.x + 2,
+    clientY: box.y + box.height / 2,
+  });
+  await expect(chart.locator(".mchart__tip")).toContainText("Día 1");
+  // Al soltar el dedo (sale del gráfico) el detalle sigue a la vista; con el mouse, se va
+  await chart.locator(".mchart__hit").dispatchEvent("pointerleave", { pointerType: "touch" });
+  await expect(chart.locator(".mchart__tip")).toBeVisible();
+  await chart.locator(".mchart__hit").dispatchEvent("pointerleave", { pointerType: "mouse" });
+  await expect(chart.locator(".mchart__tip")).toBeHidden();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test("carga un gasto con decimales y lo guarda en la cuenta", async ({ context }) => {
   const store = new Map();
   const { page } = await open(context, store);

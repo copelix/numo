@@ -125,7 +125,15 @@ export const MonthChart = {
     };
     const hit = $(".mchart__hit", svg);
     hit.addEventListener("pointermove", show);
-    hit.addEventListener("pointerdown", show);
-    hit.addEventListener("pointerleave", hide);
+    hit.addEventListener("pointerdown", event => {
+      // Con el dedo: el detalle sigue al deslizar aunque se salga del gráfico, y queda a la vista al soltar
+      if (event.pointerType !== "mouse") hit.setPointerCapture?.(event.pointerId);
+      show(event);
+    });
+    hit.addEventListener("pointerleave", event => {
+      if (event.pointerType === "mouse") hide();
+    });
+    // Si el gesto termina siendo un scroll de la página, el detalle se va
+    hit.addEventListener("pointercancel", hide);
   },
 };
