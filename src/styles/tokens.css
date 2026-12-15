@@ -165,12 +165,18 @@
   --nav-border: 0;
   --nav-active-bg: rgba(255, 255, 255, 0.07);
   --tabbar-inset: 8px;
-  --tabbar-pad: 4px;
+  --tabbar-pad: 6px;
   --tabbar-border-width: 1px;
   --tabbar-shadow: var(--shadow-key), 0 12px 40px rgba(0, 0, 0, 0.6);
-  --tabbar-size: 11px;
-  --tabbar-active-bg: rgba(255, 255, 255, 0.07);
-  --tabbar-active-fg: var(--text);
+  --tabbar-size: 13px;
+  /* Barra de abajo: cuánto se estira la pestaña activa y la píldora celeste que la marca */
+  --tab-grow: 2.2;
+  --tab-h: 50px;
+  --tab-time: 0.45s;
+  --tab-ease: cubic-bezier(0.3, 0.9, 0.3, 1);
+  --tab-pill-bg: linear-gradient(135deg, #6db0ec, #2f7fd0);
+  --tab-pill-shadow: 0 6px 16px -6px rgba(47, 127, 208, 0.7);
+  --tab-on-pill: #ffffff;
 
   --card-title-size: 16px;
   --card-title-spacing: normal;
@@ -297,7 +303,6 @@
 :root[data-numo-theme="light"] {
   --nav-active-bg: rgba(0, 0, 0, 0.05);
   --tabbar-shadow: var(--shadow-key), 0 12px 40px rgba(0, 0, 0, 0.1);
-  --tabbar-active-bg: rgba(0, 0, 0, 0.06);
 
   --primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 0 0 1px #000, 0 4px 4px rgba(0, 0, 0, 0.12);
   --primary-bg-hover: #000;

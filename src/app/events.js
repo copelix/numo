@@ -13,6 +13,7 @@ import { Calendar } from "../ui/calendar.js";
 import { Gestures } from "../ui/gestures.js";
 import { Modal } from "../ui/modal.js";
 import { MonthChart } from "../ui/month-chart.js";
+import { Tabbar } from "../ui/tabbar.js";
 import { Toast } from "../ui/toast.js";
 import { Views } from "../views/index.js";
 
@@ -92,6 +93,7 @@ export function bindEvents() {
     "resize",
     debounce(() => {
       if (Router.current() === "inicio") MonthChart.render();
+      Tabbar.place($(".nav--tabbar"), { animate: false });
     }, 150),
   );
   document.addEventListener("input", event => {

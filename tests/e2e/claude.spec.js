@@ -213,9 +213,60 @@ test("la barra de abajo lleva a Gastos compartidos, e Informes está en Más", a
   await expect(page.locator(".page-title")).toHaveText("Informes");
   await expect(page.locator(".back-link")).toHaveText("Más");
   await expect(tabbar.getByRole("link", { name: "Más" })).toHaveAttribute("aria-current", "page");
-  // La barra entra en un celular chico sin cortarse
+  // La barra entra en un celular chico sin cortarse (la píldora se acomoda al nuevo ancho)
   await page.setViewportSize({ width: 360, height: 740 });
-  expect(await tabbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect.poll(() => tabbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("barra de abajo: la pestaña activa se estira con su nombre y la píldora celeste se desliza hasta ella", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: "no-preference",
+  });
+  const { page, errors } = await open(context, new Map());
+  const tabbar = page.locator(".nav--tabbar");
+  const pill = tabbar.locator(".nav__pill");
+  const lined = async name => {
+    const link = tabbar.getByRole("link", { name });
+    await expect(link).toHaveAttribute("aria-current", "page");
+    // Cuando termina de moverse, la píldora tapa justo la pestaña activa
+    await expect
+      .poll(async () => {
+        const [p, l] = await Promise.all([pill.boundingBox(), link.boundingBox()]);
+        return Math.abs(p.x - l.x) < 1.5 && Math.abs(p.width - l.width) < 1.5;
+      })
+      .toBe(true);
+    // Solo la activa muestra el nombre
+    const shown = await tabbar
+      .locator(".nav__link span")
+      .evaluateAll(spans => spans.map(s => getComputedStyle(s).opacity === "1"));
+    expect(shown.filter(Boolean)).toHaveLength(1);
+    expect(await link.locator("span").evaluate(s => getComputedStyle(s).opacity)).toBe("1");
+  };
+  await lined("Inicio");
+  // Las pestañas no se rearman al navegar (si no, no habría animación)
+  await tabbar.evaluate(nav => {
+    nav.querySelector(".nav__link").dataset.same = "sí";
+  });
+  await tabbar.getByRole("link", { name: "Compartidos" }).tap();
+  await expect(page.locator(".page-title")).toHaveText("Gastos compartidos");
+  // A mitad de camino la píldora todavía se está moviendo
+  expect(await pill.evaluate(p => p.getAnimations().length)).toBeGreaterThan(0);
+  await lined("Compartidos");
+  expect(await tabbar.locator(".nav__link").first().getAttribute("data-same")).toBe("sí");
+  // En Informes (dentro de Más) queda marcada Más
+  await app(page, n => n.Router.go("informes"));
+  await lined("Más");
+  // Al cambiar el ancho, la píldora se acomoda
+  await page.setViewportSize({ width: 360, height: 740 });
+  await lined("Más");
+  await expect.poll(() => tabbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(errors).toEqual([]);
+  await context.close();
 });
 
 test("el logo nuevo: arriba con el nombre dibujado, y en el saldo se llena con lo que te queda", async ({
