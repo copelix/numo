@@ -161,6 +161,20 @@
     box-shadow: var(--tab-pill-shadow);
     transition:
       transform var(--tab-time) var(--tab-ease),
-      width var(--tab-time) var(--tab-ease);
+      width var(--tab-time) var(--tab-ease),
+      scale 0.2s ease,
+      filter 0.2s ease;
+  }
+  /* Mientras se desliza el dedo: la barra no hace scroll y la píldora se agranda un poco, como una lupa */
+  .nav--tabbar {
+    touch-action: none;
+  }
+  .nav--tabbar.is-dragging .nav__pill {
+    scale: 1.06 1.1;
+    filter: brightness(1.08);
+    transition-duration: 0.28s, 0.28s, 0.2s, 0.2s;
+  }
+  .nav--tabbar.is-dragging .nav__link {
+    transition-duration: 0.28s;
   }
 }

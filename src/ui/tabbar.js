@@ -1,6 +1,7 @@
 /* =========================================================================
    BARRA DE ABAJO (celular): la pestaña activa se estira y muestra su nombre,
-   y una píldora celeste se desliza hasta ella.
+   y una píldora celeste se desliza hasta ella. También se puede deslizar el dedo
+   por la barra: la píldora lo sigue de pestaña en pestaña y al soltar cambia de pantalla.
    ========================================================================= */
 export const Tabbar = {
   /**
@@ -61,5 +62,86 @@ export const Tabbar = {
       void pill.offsetWidth;
       pill.style.transition = "";
     }
+  },
+  /** La pestaña que está bajo el dedo: la más cercana a `x` entre los bordes [izquierda, derecha] de cada una. */
+  indexAt(x, edges) {
+    let best = 0,
+      dist = Number.POSITIVE_INFINITY;
+    edges.forEach(([left, right], i) => {
+      const d = x < left ? left - x : x > right ? x - right : 0;
+      if (d < dist) {
+        dist = d;
+        best = i;
+      }
+    });
+    return best;
+  },
+
+  /** Deslizar el dedo por la barra para elegir pestaña. Se conecta una sola vez. */
+  bindDrag(nav) {
+    if (!nav || nav.dataset.drag) return;
+    nav.dataset.drag = "1";
+    const START = 8; // px que hay que mover el dedo para que cuente como deslizar y no como toque
+    let drag = null;
+    const links = () => [...nav.querySelectorAll(".nav__link")];
+    const current = () => links().findIndex(a => a.getAttribute("aria-current") === "page");
+    const mark = index => {
+      const all = links();
+      for (const [i, a] of all.entries()) {
+        if (i === index) a.setAttribute("aria-current", "page");
+        else a.removeAttribute("aria-current");
+      }
+      this.place(nav);
+    };
+    const end = go => {
+      if (!drag) return;
+      const { moved, index, from } = drag;
+      drag = null;
+      nav.classList.remove("is-dragging");
+      if (!moved) return;
+      // Después de deslizar, el navegador igual manda un "click": que no cuente
+      nav.dataset.justDragged = "1";
+      setTimeout(() => delete nav.dataset.justDragged, 400);
+      if (go && index !== from) location.hash = links()[index].getAttribute("href");
+      else mark(from);
+    };
+    nav.addEventListener("pointerdown", event => {
+      if (event.button > 0 || !event.target.closest(".nav__link")) return;
+      drag = { x: event.clientX, moved: false, from: current(), index: current(), id: event.pointerId };
+    });
+    nav.addEventListener("pointermove", event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      if (!drag.moved) {
+        if (Math.abs(event.clientX - drag.x) < START) return;
+        drag.moved = true;
+        nav.classList.add("is-dragging");
+        try {
+          nav.setPointerCapture(event.pointerId);
+        } catch {
+          // Sin captura igual anda mientras el dedo siga sobre la barra
+        }
+      }
+      const edges = links().map(a => {
+        const r = a.getBoundingClientRect();
+        return [r.left, r.right];
+      });
+      const index = this.indexAt(event.clientX, edges);
+      if (index === drag.index) return;
+      drag.index = index;
+      mark(index);
+      navigator.vibrate?.(8);
+    });
+    nav.addEventListener("pointerup", () => end(true));
+    nav.addEventListener("pointercancel", () => end(false));
+    nav.addEventListener(
+      "click",
+      event => {
+        if (nav.dataset.justDragged) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      },
+      true,
+    );
   },
 };

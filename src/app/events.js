@@ -88,6 +88,8 @@ export function bindEvents() {
     }
   });
 
+  Tabbar.bindDrag($(".nav--tabbar"));
+
   const searchExpenses = debounce(() => Views.renderExpenseResults(), 150);
   window.addEventListener(
     "resize",

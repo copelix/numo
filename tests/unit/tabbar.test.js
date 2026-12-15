@@ -40,3 +40,28 @@ describe("barra de abajo: cuánto se estira la activa", () => {
     expect(Tabbar.grow({ ...bar, need: 400 })).toBe(2.2);
   });
 });
+
+describe("barra de abajo: qué pestaña está bajo el dedo", () => {
+  const edges = [
+    [10, 60],
+    [64, 184],
+    [188, 238],
+    [242, 292],
+    [296, 346],
+  ];
+
+  it("la que tiene el dedo encima", () => {
+    expect(Tabbar.indexAt(100, edges)).toBe(1);
+    expect(Tabbar.indexAt(300, edges)).toBe(4);
+  });
+
+  it("en la separación entre dos, la más cercana", () => {
+    expect(Tabbar.indexAt(61, edges)).toBe(0);
+    expect(Tabbar.indexAt(63, edges)).toBe(1);
+  });
+
+  it("fuera de la barra, la de la punta", () => {
+    expect(Tabbar.indexAt(-20, edges)).toBe(0);
+    expect(Tabbar.indexAt(500, edges)).toBe(4);
+  });
+});

@@ -287,6 +287,76 @@ test("barra de abajo: la pestaña activa se estira con su nombre y la píldora c
   await context.close();
 });
 
+test("barra de abajo: deslizar el dedo lleva la píldora de pestaña en pestaña y al soltar cambia de pantalla", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: "no-preference",
+  });
+  const { page, errors } = await open(context, new Map());
+  const tabbar = page.locator(".nav--tabbar");
+  const tab = name => tabbar.getByRole("link", { name });
+  const center = async name => {
+    const b = await tab(name).boundingBox();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  const fire = (type, { x, y }) =>
+    tabbar.dispatchEvent(type, {
+      pointerType: "touch",
+      pointerId: 7,
+      isPrimary: true,
+      button: 0,
+      clientX: x,
+      clientY: y,
+    });
+  const start = await center("Inicio");
+  await tab("Inicio").dispatchEvent("pointerdown", {
+    pointerType: "touch",
+    pointerId: 7,
+    isPrimary: true,
+    button: 0,
+    clientX: start.x,
+    clientY: start.y,
+  });
+  // Mientras se desliza: la píldora sigue al dedo, pero la pantalla todavía no cambia
+  await fire("pointermove", { x: start.x + 20, y: start.y });
+  await expect(tabbar).toHaveClass(/is-dragging/);
+  await fire("pointermove", await center("Suscrip."));
+  await expect(tab("Suscrip.")).toHaveAttribute("aria-current", "page");
+  await fire("pointermove", await center("Compartidos"));
+  await expect(tab("Compartidos")).toHaveAttribute("aria-current", "page");
+  await expect(tab("Suscrip.")).not.toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".page-title")).toHaveText("Inicio");
+  // Al soltar, cambia a la pestaña elegida
+  await fire("pointerup", await center("Compartidos"));
+  await expect(page.locator(".page-title")).toHaveText("Gastos compartidos");
+  await expect(tabbar).not.toHaveClass(/is-dragging/);
+  // Si el gesto se cancela, vuelve a la pestaña de antes sin cambiar de pantalla
+  const from = await center("Compartidos");
+  await tab("Compartidos").dispatchEvent("pointerdown", {
+    pointerType: "touch",
+    pointerId: 8,
+    isPrimary: true,
+    button: 0,
+    clientX: from.x,
+    clientY: from.y,
+  });
+  const to = await center("Movimientos");
+  await tabbar.dispatchEvent("pointermove", { pointerType: "touch", pointerId: 8, clientX: to.x, clientY: to.y });
+  await expect(tab("Movimientos")).toHaveAttribute("aria-current", "page");
+  await tabbar.dispatchEvent("pointercancel", { pointerType: "touch", pointerId: 8 });
+  await expect(tab("Compartidos")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".page-title")).toHaveText("Gastos compartidos");
+  // Un toque normal sigue andando
+  await tab("Movimientos").tap();
+  await expect(page.locator(".page-title")).toHaveText("Movimientos");
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test("el logo nuevo: arriba con el nombre dibujado, y en el saldo se llena con lo que te queda", async ({
   context,
 }) => {
