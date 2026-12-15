@@ -155,6 +155,7 @@ export const Finance = {
         amount: s.amount,
         currency: s.currency,
         categoryId: s.categoryId,
+        cardTax: Boolean(s.cardTax),
       });
     }
     for (const e of this.s.expenses.filter(x => x.recurring)) {
@@ -184,6 +185,41 @@ export const Finance = {
       }
     }
     return out.sort((a, b) => a.date.localeCompare(b.date));
+  },
+
+  /** Lo agendado que falta pagar en un mes (desde `fromDate`, incluido), en pesos y por día: [día 1, día 2, …]. */
+  pendingByDay(monthKey, fromDate = Dates.today()) {
+    const first = Dates.parse(`${monthKey}-01`);
+    const perDay = new Array(Dates.daysInMonth(first.getFullYear(), first.getMonth())).fill(0);
+    for (const o of this.occurrencesInMonth(monthKey)) {
+      if (o.date >= fromDate) perDay[Dates.dayOf(o.date) - 1] += Money.cost(o);
+    }
+    return perDay;
+  },
+
+  /** Un gasto que vino de algo agendado: suscripción, cuota o gasto fijo mensual. */
+  isScheduled(e) {
+    return Boolean(e.subscriptionId || e.installmentId || e.templateId || e.recurring);
+  },
+
+  /**
+   * Cuánto se gasta por día, en promedio, en lo que no está agendado (súper, salidas, nafta…),
+   * mirando hasta `months` meses antes de `monthKey`. Solo cuentan los meses con algún gasto,
+   * así un mes antes de empezar a usar la app no baja el promedio. 0 si no hay historia.
+   */
+  variableDailyRate(monthKey, months = 3) {
+    let total = 0,
+      days = 0;
+    for (let i = 1; i <= months; i++) {
+      const first = Dates.parse(`${monthKey}-01`);
+      const key = Dates.iso(new Date(first.getFullYear(), first.getMonth() - i, 1)).slice(0, 7);
+      const list = this.expensesInMonth(key);
+      if (!list.length) continue;
+      const d = Dates.parse(`${key}-01`);
+      days += Dates.daysInMonth(d.getFullYear(), d.getMonth());
+      total += list.filter(e => !this.isScheduled(e)).reduce((t, e) => t + Money.cost(e), 0);
+    }
+    return days ? total / days : 0;
   },
 
   latestPriceChange(sub) {

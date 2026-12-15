@@ -53,6 +53,100 @@ test("abre y recorre todas las vistas en los dos temas, sin errores ni desbordes
   expect(errors).toEqual([]);
 });
 
+test("Inicio: el próximo pago con la semana que viene, el logo al pie, y el gráfico se recorre con el dedo sin seleccionar texto", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const { page, errors } = await open(context, new Map());
+  const next = await app(page, n => n.Finance.upcoming()[0]);
+  const card = page.locator(".next-pay");
+  await expect(card).toBeVisible();
+  await expect(card.locator(".next-pay__name")).toHaveText(next.name);
+  // La semana que viene: 7 días, con el del pago marcado
+  await expect(card.locator(".next-pay__day")).toHaveCount(7);
+  if (next.days < 7)
+    await expect(card.locator(".next-pay__day.is-due .next-pay__n")).toHaveText(String(Number(next.date.slice(8))));
+  await expect(card).toContainText("Próximo pago");
+  // Sin el degradé de antes ni el pie con la versión y el estado de guardado
+  await expect(page.locator(".hero")).toHaveCount(0);
+  await expect(page.getByText(/Numo v\d/)).toHaveCount(0);
+  // En su lugar, solo el logo
+  await expect(page.locator(".brand-foot svg")).toHaveCount(1);
+  // La versión queda en Ajustes generales
+  await app(page, n => n.Router.go("ajustes"));
+  await expect(page.getByText(/^Numo \d/)).toBeVisible();
+  await app(page, n => n.Router.go("inicio"));
+
+  // El gráfico no se selecciona como texto y muestra el día que se toca
+  const chart = page.locator("#month-chart");
+  expect(await chart.evaluate(el => getComputedStyle(el).userSelect)).toBe("none");
+  const box = await chart.locator(".mchart__hit").boundingBox();
+  await chart.locator(".mchart__hit").dispatchEvent("pointerdown", {
+    pointerType: "touch",
+    pointerId: 1,
+    clientX: box.x + 2,
+    clientY: box.y + box.height / 2,
+  });
+  await expect(chart.locator(".mchart__tip")).toContainText("Día 1");
+  // Al soltar el dedo (sale del gráfico) el detalle sigue a la vista; con el mouse, se va
+  await chart.locator(".mchart__hit").dispatchEvent("pointerleave", { pointerType: "touch" });
+  await expect(chart.locator(".mchart__tip")).toBeVisible();
+  await chart.locator(".mchart__hit").dispatchEvent("pointerleave", { pointerType: "mouse" });
+  await expect(chart.locator(".mchart__tip")).toBeHidden();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("Inicio: el gráfico muestra la proyección del mes sin la línea del presupuesto, y los pagos de la semana van en celeste", async ({
+  context,
+}) => {
+  const { page, errors } = await open(context, new Map());
+  // Un pago agendado para el último día del mes, así siempre queda algo por delante
+  const { last, projection } = await app(page, n => {
+    const today = n.Dates.today();
+    const first = n.Dates.parse(`${today.slice(0, 7)}-01`);
+    const last = `${today.slice(0, 7)}-${n.Dates.pad(n.Dates.daysInMonth(first.getFullYear(), first.getMonth()))}`;
+    n.Store.commit(s => {
+      s.settings.monthlyBudget = 900000;
+      s.subscriptions.push({
+        ...s.subscriptions[0],
+        id: "fin-de-mes",
+        name: "Pago de fin de mes",
+        amount: 50000,
+        currency: "ARS",
+        nextDate: last,
+        anchorDay: Number(last.slice(8)),
+      });
+    });
+    n.Router.go("inicio");
+    return { last, projection: n.MonthChart.data().projection };
+  });
+  expect(projection.length).toBeGreaterThan(0);
+  const card = page.locator(".mchart-card");
+  await expect(card.locator(".mchart__forecast")).toContainText("Si seguís como venís, cerrarías el mes en unos");
+  await expect(card.locator(".mchart__plan")).toHaveCount(1);
+  await expect(card.locator(".mchart__legend")).toContainText("Proyección");
+  // El presupuesto ya no va en el gráfico (sigue en el resumen del mes)
+  await expect(card.getByText("Presupuesto")).toHaveCount(0);
+  await expect(page.locator(".balance__budget")).toBeVisible();
+  // Al tocar el último día, el detalle dice la proyección de ese día
+  const hit = card.locator(".mchart__hit");
+  const box = await hit.boundingBox();
+  await hit.dispatchEvent("pointerdown", {
+    pointerType: "mouse",
+    clientX: box.x + box.width - 1,
+    clientY: box.y + box.height / 2,
+  });
+  await expect(card.locator(".mchart__tip")).toContainText(`Día ${Number(last.slice(8))}`);
+  await expect(card.locator(".mchart__tip")).toContainText("Proyección:");
+  // Los pagos que vencen pronto llevan el degradé celeste de Numo, no el rojo de antes
+  const soon = page.locator(".item--soon").first();
+  await expect(soon).toBeVisible();
+  const bg = await soon.evaluate(el => getComputedStyle(el).backgroundImage);
+  expect(bg).toMatch(/rgba\((116, 172, 223|61, 139, 214)/);
+  expect(errors).toEqual([]);
+});
+
 test("carga un gasto con decimales y lo guarda en la cuenta", async ({ context }) => {
   const store = new Map();
   const { page } = await open(context, store);

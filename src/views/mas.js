@@ -1,4 +1,4 @@
-import { CURRENCIES, DOLAR_SOURCES, PAYMENT_METHODS, ROUTES } from "../config.js";
+import { CONFIG, CURRENCIES, DOLAR_SOURCES, PAYMENT_METHODS, ROUTES } from "../config.js";
 import { Finance } from "../core/finance.js";
 import { Inflation } from "../core/inflation.js";
 import { Money } from "../core/money.js";
@@ -131,7 +131,8 @@ export const MasViews = {
             : html`<p class="small muted">Todavía no tenés. Los que escribas en “Otro…” al cargar un gasto aparecen acá.</p>`
         }
         <p class="small muted" style="margin-top:12px">Quitar uno lo saca de la lista al cargar; los gastos que ya lo usan quedan igual. Los de Numo (${PAYMENT_METHODS.join(", ")}) no se quitan.</p>
-      </section>`;
+      </section>
+      <p class="small muted section" style="text-align:center">Numo ${CONFIG.version}</p>`;
   },
 
   categorias() {

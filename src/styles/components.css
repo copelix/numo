@@ -43,54 +43,114 @@
   font-weight: 500;
 }
 
-/* Tarjeta principal: única pieza con el degradé rojo/azul del sistema */
-.hero {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
+/* Próximo pago: qué y cuánto, y la semana que viene con el día del pago en celeste */
+.next-pay {
+  display: grid;
+  gap: 14px;
   margin-bottom: var(--gap);
-  padding: var(--hero-pad);
-  border: var(--hero-border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--hero-shadow);
-  background: var(--hero-bg);
 }
-.hero::after {
-  content: "";
-  display: var(--hero-glow);
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  top: -30%;
-  right: -5%;
-  width: 55%;
-  height: 160%;
-  background: linear-gradient(115deg, transparent 42%, rgba(255, 99, 99, 0.32) 50%, transparent 58%);
-  filter: blur(28px);
-}
-.hero .eyebrow {
-  color: var(--accent);
-}
-.hero__big {
-  margin: var(--hero-big-margin);
-  font-size: var(--hero-big-size);
-  font-weight: var(--display-weight);
-  line-height: var(--hero-big-line);
-  letter-spacing: var(--hero-big-spacing);
-  text-transform: var(--display-case);
-}
-.hero__detail {
-  font-size: 18px;
-}
-.hero__meta {
+.next-pay__head {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  margin-top: 16px;
 }
-.hero .badge {
-  background: var(--hero-badge-bg);
-  box-shadow: var(--hero-badge-shadow);
+.next-pay__label {
+  font: 500 12px / 1.4 var(--label-font);
+  letter-spacing: 0.02em;
+  color: var(--text-2);
+}
+.next-pay__main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+.next-pay__body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.next-pay__name {
+  overflow: hidden;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.next-pay__end {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.next-pay__amount {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.next-pay__week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.next-pay__day {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 0 10px;
+  border-radius: var(--radius-md);
+  background: var(--item-hover-bg);
+  font-variant-numeric: tabular-nums;
+}
+.next-pay__wd {
+  font: 500 10.5px / 1.3 var(--label-font);
+  color: var(--text-2);
+}
+.next-pay__n {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+}
+.next-pay__day.is-today {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.next-pay__day.is-busy::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+.next-pay__day.is-due {
+  background: var(--brand-mark);
+}
+.next-pay__day.is-due .next-pay__wd,
+.next-pay__day.is-due .next-pay__n {
+  color: #fff;
+  font-weight: 600;
+}
+
+/* Esta semana: un velo suave con el celeste de la marca (cambia con el tema) */
+
+/* Al final de cada pantalla, solo el logo */
+.brand-foot {
+  display: flex;
+  justify-content: center;
+  margin: 40px 0 8px;
+  opacity: 0.55;
+}
+.brand-foot__logo {
+  height: 22px;
+  width: auto;
 }
 
 /* Botones */
@@ -1305,19 +1365,6 @@ form[aria-busy="true"] {
   min-width: 60px;
 }
 
-/* Pie de página técnico */
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 48px;
-  font: var(--meta-weight) var(--meta-font-size) / 1.6 var(--label-font);
-  letter-spacing: var(--meta-spacing);
-  text-transform: var(--nav-case);
-  color: var(--text-2);
-}
-
 @media (prefers-reduced-motion: reduce) {
   /* Quien pide menos movimiento tiene que ganarle a cualquier animación. */
   *,
@@ -1338,6 +1385,11 @@ form[aria-busy="true"] {
   position: relative;
   min-height: 220px;
   touch-action: pan-y;
+  /* Al deslizar el dedo para ver un día, el celular no tiene que seleccionar la tarjeta como texto */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .mchart__svg {
   display: block;
@@ -1347,8 +1399,7 @@ form[aria-busy="true"] {
   stroke: var(--line);
   stroke-width: 1;
 }
-.mchart__tick,
-.mchart__note {
+.mchart__tick {
   fill: var(--text-2);
   font: 500 11px var(--font);
   letter-spacing: var(--chart-spacing);
@@ -1371,11 +1422,6 @@ form[aria-busy="true"] {
   stroke-width: 2;
   stroke-dasharray: 5 5;
   stroke-linecap: round;
-}
-.mchart__budget {
-  stroke: var(--text-2);
-  stroke-width: 1;
-  stroke-dasharray: 2 4;
 }
 .mchart__dot {
   fill: var(--text);
@@ -1445,8 +1491,28 @@ form[aria-busy="true"] {
 .mchart__key--prev {
   border-top: 2px dashed var(--text-3);
 }
-.mchart__key--budget {
-  border-top: 1px dashed var(--text-2);
+.mchart__key--plan {
+  border-top: 2px dotted var(--brand-mark);
+}
+.mchart__plan {
+  fill: none;
+  stroke: var(--brand-mark);
+  stroke-width: 2;
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mchart__plan-dot {
+  fill: var(--surface);
+  stroke: var(--brand-mark);
+  stroke-width: 2;
+}
+.mchart__forecast {
+  margin-top: 2px;
+}
+.mchart__forecast strong {
+  color: var(--text);
+  font-weight: 600;
 }
 
 /* ---------- Movimiento ---------- */
@@ -1552,7 +1618,9 @@ form[aria-busy="true"] {
   animation: draw 1.1s cubic-bezier(0.4, 0, 0.2, 1) 0.15s both;
 }
 .mchart__area,
-.mchart__prev {
+.mchart__prev,
+.mchart__plan,
+.mchart__plan-dot {
   animation: fadeIn 0.9s ease 0.25s both;
 }
 .mchart__dot {

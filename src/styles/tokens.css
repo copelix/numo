@@ -180,20 +180,6 @@
   --stat-spacing: 0.005em;
   --stat-margin: 10px 0 6px;
 
-  --hero-bg:
-    radial-gradient(80% 120% at 100% 0%, rgba(255, 99, 99, 0.5), transparent 60%),
-    radial-gradient(100% 140% at 0% 100%, rgba(4, 63, 150, 0.7), rgba(6, 18, 37, 0.25) 60%), var(--surface);
-  --hero-border: 1px solid var(--line-strong);
-  --hero-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  --hero-pad: 32px 24px;
-  --hero-glow: block;
-  --hero-big-size: clamp(44px, 12vw, 64px);
-  --hero-big-line: 1.05;
-  --hero-big-spacing: normal;
-  --hero-big-margin: 12px 0 8px;
-  --hero-badge-bg: rgba(0, 0, 0, 0.35);
-  --hero-badge-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-
   --primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px #000, 0 4px 4px rgba(0, 0, 0, 0.25);
   --primary-bg-hover: #fff;
   --primary-fg-hover: var(--iron);
@@ -222,8 +208,9 @@
   --item-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --item-pad: 12px;
   --item-hover-bg: var(--surface-hover);
-  --soon-row-bg: linear-gradient(90deg, rgba(69, 35, 36, 0.95), rgba(69, 35, 36, 0.35));
-  --soon-row-border: var(--ember-line);
+  /* Pagos que vencen pronto: degradé en el celeste de Numo */
+  --soon-row-bg: linear-gradient(100deg, rgba(116, 172, 223, 0.26), rgba(116, 172, 223, 0.06));
+  --soon-row-border: rgba(116, 172, 223, 0.38);
   --soon-row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --soon-row-pad-left: 12px;
   --meta-size: 13px;
@@ -290,9 +277,6 @@
   --radius-pair: 4px 4px 1px 1px;
   --radius-day: var(--radius-sm);
   --day-has-border: var(--line);
-  --meta-weight: 400;
-  --meta-font-size: 12px;
-  --meta-spacing: normal;
   --chart-spacing: normal;
   --chart-legend-size: 13px;
   --chart-legend-weight: 400;
@@ -315,13 +299,6 @@
   --tabbar-shadow: var(--shadow-key), 0 12px 40px rgba(0, 0, 0, 0.1);
   --tabbar-active-bg: rgba(0, 0, 0, 0.06);
 
-  --hero-bg:
-    radial-gradient(80% 120% at 100% 0%, rgba(255, 99, 99, 0.22), transparent 60%),
-    radial-gradient(100% 140% at 0% 100%, rgba(4, 63, 150, 0.16), rgba(4, 63, 150, 0.04) 60%), var(--surface);
-  --hero-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --hero-badge-bg: rgba(255, 255, 255, 0.7);
-  --hero-badge-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
-
   --primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 0 0 1px #000, 0 4px 4px rgba(0, 0, 0, 0.12);
   --primary-bg-hover: #000;
   --primary-fg-hover: #ffffff;
@@ -333,7 +310,8 @@
 
   --soon-fg: var(--bad);
   --item-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  --soon-row-bg: linear-gradient(90deg, rgba(253, 236, 236, 0.95), rgba(253, 236, 236, 0.35));
+  --soon-row-bg: linear-gradient(100deg, rgba(61, 139, 214, 0.16), rgba(61, 139, 214, 0.03));
+  --soon-row-border: rgba(61, 139, 214, 0.32);
   --soon-row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
 
   --seg-on-bg: #ffffff;
