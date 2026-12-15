@@ -224,6 +224,18 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* El "+" de arriba va en el celeste de Numo, como la pestaña activa de la barra de abajo */
+#topbar-add {
+  background: var(--tab-pill-bg);
+  border-color: transparent;
+  color: var(--tab-on-pill);
+  box-shadow: var(--tab-pill-shadow);
+}
+#topbar-add:hover {
+  background: var(--tab-pill-bg);
+  color: var(--tab-on-pill);
+  filter: brightness(1.06);
+}
 @media (max-width: 899px) {
   .topbar .btn__label {
     display: none;

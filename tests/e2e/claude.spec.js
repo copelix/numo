@@ -265,6 +265,13 @@ test("barra de abajo: la pestaña activa se estira con su nombre y la píldora c
   await page.setViewportSize({ width: 360, height: 740 });
   await lined("Más");
   await expect.poll(() => tabbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // El "+" de arriba va en el mismo celeste que la píldora
+  const [addBg, pillBg] = await Promise.all([
+    page.locator("#topbar-add").evaluate(b => getComputedStyle(b).backgroundImage),
+    pill.evaluate(p => getComputedStyle(p).backgroundImage),
+  ]);
+  expect(addBg).toBe(pillBg);
+  expect(addBg).toContain("gradient");
   expect(errors).toEqual([]);
   await context.close();
 });
