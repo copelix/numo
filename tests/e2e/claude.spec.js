@@ -265,7 +265,8 @@ test("barra de abajo: la pestaña activa se estira con su nombre y la píldora c
   await page.setViewportSize({ width: 360, height: 740 });
   await lined("Más");
   await expect.poll(() => tabbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  // El nombre más largo entra entero en un celular chico
+  // El nombre más largo entra entero en un celular chico, aunque la letra del celular sea más ancha
+  await page.addStyleTag({ content: ".nav--tabbar .nav__link span { letter-spacing: 0.06em; }" });
   await app(page, n => n.Router.go("compartidos"));
   await lined("Compartidos");
   const label = tabbar.getByRole("link", { name: "Compartidos" }).locator("span");

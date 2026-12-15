@@ -141,13 +141,13 @@
       opacity 0.3s;
   }
   .nav--tabbar .nav__link[aria-current="page"] {
-    flex-grow: var(--tab-grow);
+    flex-grow: var(--tab-grow-now, var(--tab-grow));
     background: none;
     color: var(--tab-on-pill);
   }
   .nav--tabbar .nav__link[aria-current="page"] span {
-    max-width: 110px;
-    margin-left: 7px;
+    max-width: 160px;
+    margin-left: var(--tab-space);
     opacity: 1;
   }
   .nav__pill {

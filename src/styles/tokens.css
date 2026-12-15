@@ -171,6 +171,8 @@
   --tabbar-size: 13px;
   /* Barra de abajo: cuánto se estira la pestaña activa y la píldora celeste que la marca */
   --tab-grow: 2.2;
+  --tab-space: 7px;
+  --tab-side: 12px;
   --tab-h: 50px;
   --tab-time: 0.45s;
   --tab-ease: cubic-bezier(0.3, 0.9, 0.3, 1);

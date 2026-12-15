@@ -21,3 +21,22 @@ describe("barra de abajo: dónde va la píldora", () => {
     expect(left + width).toBeCloseTo(6 + 362);
   });
 });
+
+describe("barra de abajo: cuánto se estira la activa", () => {
+  const bar = { inner: 316, gap: 4, count: 5, min: 2.2 };
+
+  it("si el nombre entra, se estira lo elegido", () => {
+    expect(Tabbar.grow({ ...bar, need: 100 })).toBe(2.2);
+  });
+
+  it("si no entra, se estira lo justo para que entre", () => {
+    const grow = Tabbar.grow({ ...bar, need: 130 });
+    const unit = (316 - 16) / (4 + grow);
+    expect(grow).toBeGreaterThan(2.2);
+    expect(unit * grow).toBeCloseTo(130);
+  });
+
+  it("si no puede entrar de ninguna forma, se queda con lo elegido", () => {
+    expect(Tabbar.grow({ ...bar, need: 400 })).toBe(2.2);
+  });
+});
