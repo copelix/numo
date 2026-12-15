@@ -140,9 +140,6 @@
 }
 
 /* Esta semana: un velo suave con el celeste de la marca (cambia con el tema) */
-.card--week {
-  background: var(--week-bg);
-}
 
 /* Al final de cada pantalla, solo el logo */
 .brand-foot {
@@ -1503,6 +1500,29 @@ form[aria-busy="true"] {
 .mchart__key--budget {
   border-top: 1px dashed var(--text-2);
 }
+.mchart__key--plan {
+  border-top: 2px dotted var(--brand-mark);
+}
+.mchart__plan {
+  fill: none;
+  stroke: var(--brand-mark);
+  stroke-width: 2;
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mchart__plan-dot {
+  fill: var(--surface);
+  stroke: var(--brand-mark);
+  stroke-width: 2;
+}
+.mchart__forecast {
+  margin-top: 2px;
+}
+.mchart__forecast strong {
+  color: var(--text);
+  font-weight: 600;
+}
 
 /* ---------- Movimiento ---------- */
 @keyframes viewIn {
@@ -1607,7 +1627,9 @@ form[aria-busy="true"] {
   animation: draw 1.1s cubic-bezier(0.4, 0, 0.2, 1) 0.15s both;
 }
 .mchart__area,
-.mchart__prev {
+.mchart__prev,
+.mchart__plan,
+.mchart__plan-dot {
   animation: fadeIn 0.9s ease 0.25s both;
 }
 .mchart__dot {

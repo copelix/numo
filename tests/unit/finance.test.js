@@ -50,3 +50,27 @@ describe("suscripciones", () => {
     expect(Finance.monthlyCost(Store.state.subscriptions[0])).toBeCloseTo(4.99 * 1450 * 1.3);
   });
 });
+
+describe("lo agendado del mes", () => {
+  const ctx = () => ({ ids: new Set(Store.state.categories.map(c => c.id)), fallback: "otros" });
+
+  it("suma por día lo que falta pagar desde una fecha, con el dólar tarjeta en las suscripciones", () => {
+    Store.state.subscriptions.push(
+      Schema.subscription(
+        { name: "Spotify", amount: 4.99, currency: "USD", frequency: "mensual", nextDate: "2027-03-20", cardTax: true },
+        ctx(),
+      ),
+      Schema.subscription(
+        { name: "Gimnasio", amount: 30000, currency: "ARS", frequency: "mensual", nextDate: "2027-03-05" },
+        ctx(),
+      ),
+    );
+    const perDay = Finance.pendingByDay("2027-03", "2027-03-10");
+    expect(perDay).toHaveLength(31);
+    expect(perDay[4]).toBe(0); // el 5 ya pasó
+    expect(perDay[19]).toBeCloseTo(4.99 * 1450 * 1.3);
+    expect(perDay.reduce((a, b) => a + b, 0)).toBeCloseTo(4.99 * 1450 * 1.3);
+    // El calendario también cuenta los impuestos de la tarjeta
+    expect(Finance.occurrencesInMonth("2027-03").find(o => o.name === "Spotify").cardTax).toBe(true);
+  });
+});

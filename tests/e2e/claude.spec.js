@@ -97,6 +97,52 @@ test("Inicio: el próximo pago con la semana que viene, el logo al pie, y el gr�
   await context.close();
 });
 
+test("Inicio: el gráfico muestra cómo cerrarías el mes con lo agendado, y los pagos de la semana van en celeste", async ({
+  context,
+}) => {
+  const { page, errors } = await open(context, new Map());
+  // Un pago agendado para el último día del mes, así siempre queda algo por delante
+  const { last, planned } = await app(page, n => {
+    const today = n.Dates.today();
+    const first = n.Dates.parse(`${today.slice(0, 7)}-01`);
+    const last = `${today.slice(0, 7)}-${n.Dates.pad(n.Dates.daysInMonth(first.getFullYear(), first.getMonth()))}`;
+    n.Store.commit(s => {
+      s.subscriptions.push({
+        ...s.subscriptions[0],
+        id: "fin-de-mes",
+        name: "Pago de fin de mes",
+        amount: 50000,
+        currency: "ARS",
+        nextDate: last,
+        anchorDay: Number(last.slice(8)),
+      });
+    });
+    n.Router.go("inicio");
+    return { last, planned: n.MonthChart.data().planned };
+  });
+  expect(planned.length).toBeGreaterThan(0);
+  const card = page.locator(".mchart-card");
+  await expect(card.locator(".mchart__forecast")).toContainText("Con lo agendado, cerrás el mes en al menos");
+  await expect(card.locator(".mchart__plan")).toHaveCount(1);
+  await expect(card.locator(".mchart__legend")).toContainText("Agendado");
+  // Al tocar el último día, el detalle dice cuánto llevarías con lo agendado
+  const hit = card.locator(".mchart__hit");
+  const box = await hit.boundingBox();
+  await hit.dispatchEvent("pointerdown", {
+    pointerType: "mouse",
+    clientX: box.x + box.width - 1,
+    clientY: box.y + box.height / 2,
+  });
+  await expect(card.locator(".mchart__tip")).toContainText(`Día ${Number(last.slice(8))}`);
+  await expect(card.locator(".mchart__tip")).toContainText("Agendado:");
+  // Los pagos que vencen pronto llevan el degradé celeste de Numo, no el rojo de antes
+  const soon = page.locator(".item--soon").first();
+  await expect(soon).toBeVisible();
+  const bg = await soon.evaluate(el => getComputedStyle(el).backgroundImage);
+  expect(bg).toMatch(/rgba\((116, 172, 223|61, 139, 214)/);
+  expect(errors).toEqual([]);
+});
+
 test("carga un gasto con decimales y lo guarda en la cuenta", async ({ context }) => {
   const store = new Map();
   const { page } = await open(context, store);

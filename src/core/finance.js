@@ -155,6 +155,7 @@ export const Finance = {
         amount: s.amount,
         currency: s.currency,
         categoryId: s.categoryId,
+        cardTax: Boolean(s.cardTax),
       });
     }
     for (const e of this.s.expenses.filter(x => x.recurring)) {
@@ -184,6 +185,16 @@ export const Finance = {
       }
     }
     return out.sort((a, b) => a.date.localeCompare(b.date));
+  },
+
+  /** Lo agendado que falta pagar en un mes (desde `fromDate`, incluido), en pesos y por día: [día 1, día 2, …]. */
+  pendingByDay(monthKey, fromDate = Dates.today()) {
+    const first = Dates.parse(`${monthKey}-01`);
+    const perDay = new Array(Dates.daysInMonth(first.getFullYear(), first.getMonth())).fill(0);
+    for (const o of this.occurrencesInMonth(monthKey)) {
+      if (o.date >= fromDate) perDay[Dates.dayOf(o.date) - 1] += Money.cost(o);
+    }
+    return perDay;
   },
 
   latestPriceChange(sub) {

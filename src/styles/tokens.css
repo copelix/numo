@@ -208,13 +208,11 @@
   --item-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --item-pad: 12px;
   --item-hover-bg: var(--surface-hover);
-  --soon-row-bg: linear-gradient(90deg, rgba(69, 35, 36, 0.95), rgba(69, 35, 36, 0.35));
-  --soon-row-border: var(--ember-line);
+  /* Pagos que vencen pronto: degradé en el celeste de Numo */
+  --soon-row-bg: linear-gradient(100deg, rgba(116, 172, 223, 0.26), rgba(116, 172, 223, 0.06));
+  --soon-row-border: rgba(116, 172, 223, 0.38);
   --soon-row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --soon-row-pad-left: 12px;
-  --week-bg:
-    radial-gradient(120% 90% at 0% 0%, rgba(116, 172, 223, 0.16), transparent 60%),
-    radial-gradient(90% 80% at 100% 100%, rgba(116, 172, 223, 0.07), transparent 65%), var(--surface);
   --meta-size: 13px;
   --link-avatar-bg: var(--badge);
   --group-margin: 20px 4px 8px;
@@ -312,10 +310,8 @@
 
   --soon-fg: var(--bad);
   --item-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  --soon-row-bg: linear-gradient(90deg, rgba(253, 236, 236, 0.95), rgba(253, 236, 236, 0.35));
-  --week-bg:
-    radial-gradient(120% 90% at 0% 0%, rgba(61, 139, 214, 0.13), transparent 60%),
-    radial-gradient(90% 80% at 100% 100%, rgba(61, 139, 214, 0.06), transparent 65%), var(--surface);
+  --soon-row-bg: linear-gradient(100deg, rgba(61, 139, 214, 0.16), rgba(61, 139, 214, 0.03));
+  --soon-row-border: rgba(61, 139, 214, 0.32);
   --soon-row-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
 
   --seg-on-bg: #ffffff;
