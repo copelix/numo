@@ -265,6 +265,16 @@ test("barra de abajo: la pestaña activa se estira con su nombre y la píldora c
   await page.setViewportSize({ width: 360, height: 740 });
   await lined("Más");
   await expect.poll(() => tabbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // El nombre más largo entra entero en un celular chico
+  await app(page, n => n.Router.go("compartidos"));
+  await lined("Compartidos");
+  const label = tabbar.getByRole("link", { name: "Compartidos" }).locator("span");
+  expect(await label.evaluate(s => s.scrollWidth <= s.clientWidth + 1)).toBe(true);
+  const [l, a] = await Promise.all([
+    label.boundingBox(),
+    tabbar.getByRole("link", { name: "Compartidos" }).boundingBox(),
+  ]);
+  expect(l.x + l.width).toBeLessThanOrEqual(a.x + a.width);
   // El "+" de arriba va en el mismo celeste que la píldora
   const [addBg, pillBg] = await Promise.all([
     page.locator("#topbar-add").evaluate(b => getComputedStyle(b).backgroundImage),
