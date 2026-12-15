@@ -74,3 +74,28 @@ describe("lo agendado del mes", () => {
     expect(Finance.occurrencesInMonth("2027-03").find(o => o.name === "Spotify").cardTax).toBe(true);
   });
 });
+
+describe("ritmo de gasto para la proyección", () => {
+  it("promedia por día lo no agendado de los meses anteriores que tienen gastos", () => {
+    const e = (date, amount, extra = {}) => ({
+      id: date + amount,
+      date,
+      amount,
+      currency: "ARS",
+      categoryId: "otros",
+      ...extra,
+    });
+    Store.state.expenses.push(
+      e("2027-02-10", 28000), // febrero: 28 días
+      e("2027-02-11", 99999, { subscriptionId: "s1" }), // agendado: no cuenta
+      e("2027-02-12", 50000, { installmentId: "c1" }),
+      e("2027-02-01", 70000, { recurring: true }),
+      e("2027-02-02", 70000, { templateId: "t1" }),
+      e("2027-01-15", 31000), // enero: 31 días
+      e("2027-03-05", 1000000), // el mes que se proyecta no cuenta
+    );
+    // Diciembre no tiene gastos: no baja el promedio
+    expect(Finance.variableDailyRate("2027-03")).toBeCloseTo((28000 + 31000) / (28 + 31));
+    expect(Finance.variableDailyRate("2026-06")).toBe(0);
+  });
+});

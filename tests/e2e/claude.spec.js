@@ -97,16 +97,17 @@ test("Inicio: el próximo pago con la semana que viene, el logo al pie, y el gr�
   await context.close();
 });
 
-test("Inicio: el gráfico muestra cómo cerrarías el mes con lo agendado, y los pagos de la semana van en celeste", async ({
+test("Inicio: el gráfico muestra la proyección del mes sin la línea del presupuesto, y los pagos de la semana van en celeste", async ({
   context,
 }) => {
   const { page, errors } = await open(context, new Map());
   // Un pago agendado para el último día del mes, así siempre queda algo por delante
-  const { last, planned } = await app(page, n => {
+  const { last, projection } = await app(page, n => {
     const today = n.Dates.today();
     const first = n.Dates.parse(`${today.slice(0, 7)}-01`);
     const last = `${today.slice(0, 7)}-${n.Dates.pad(n.Dates.daysInMonth(first.getFullYear(), first.getMonth()))}`;
     n.Store.commit(s => {
+      s.settings.monthlyBudget = 900000;
       s.subscriptions.push({
         ...s.subscriptions[0],
         id: "fin-de-mes",
@@ -118,14 +119,17 @@ test("Inicio: el gráfico muestra cómo cerrarías el mes con lo agendado, y los
       });
     });
     n.Router.go("inicio");
-    return { last, planned: n.MonthChart.data().planned };
+    return { last, projection: n.MonthChart.data().projection };
   });
-  expect(planned.length).toBeGreaterThan(0);
+  expect(projection.length).toBeGreaterThan(0);
   const card = page.locator(".mchart-card");
-  await expect(card.locator(".mchart__forecast")).toContainText("Con lo agendado, cerrás el mes en al menos");
+  await expect(card.locator(".mchart__forecast")).toContainText("Si seguís como venís, cerrarías el mes en unos");
   await expect(card.locator(".mchart__plan")).toHaveCount(1);
-  await expect(card.locator(".mchart__legend")).toContainText("Agendado");
-  // Al tocar el último día, el detalle dice cuánto llevarías con lo agendado
+  await expect(card.locator(".mchart__legend")).toContainText("Proyección");
+  // El presupuesto ya no va en el gráfico (sigue en el resumen del mes)
+  await expect(card.getByText("Presupuesto")).toHaveCount(0);
+  await expect(page.locator(".balance__budget")).toBeVisible();
+  // Al tocar el último día, el detalle dice la proyección de ese día
   const hit = card.locator(".mchart__hit");
   const box = await hit.boundingBox();
   await hit.dispatchEvent("pointerdown", {
@@ -134,7 +138,7 @@ test("Inicio: el gráfico muestra cómo cerrarías el mes con lo agendado, y los
     clientY: box.y + box.height / 2,
   });
   await expect(card.locator(".mchart__tip")).toContainText(`Día ${Number(last.slice(8))}`);
-  await expect(card.locator(".mchart__tip")).toContainText("Agendado:");
+  await expect(card.locator(".mchart__tip")).toContainText("Proyección:");
   // Los pagos que vencen pronto llevan el degradé celeste de Numo, no el rojo de antes
   const soon = page.locator(".item--soon").first();
   await expect(soon).toBeVisible();

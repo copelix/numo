@@ -1,7 +1,6 @@
 import { UIState } from "../app/state.js";
 import { Finance } from "../core/finance.js";
 import { Money } from "../core/money.js";
-import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
 import { html } from "../lib/html.js";
 import { $, capitalize, clamp } from "../lib/utils.js";
@@ -33,23 +32,26 @@ export const MonthChart = {
       today,
       isCurrent: offset === 0,
       current,
-      planned: offset === 0 ? this.planned(current.at(-1) ?? 0, Finance.pendingByDay(key), today) : [],
+      projection:
+        offset === 0
+          ? this.projection(current.at(-1) ?? 0, Finance.pendingByDay(key), today, Finance.variableDailyRate(key))
+          : [],
       previous: this.cumulative(prevKey, prevDays).slice(0, days),
-      budget: offset === 0 ? Store.state.settings.monthlyBudget || 0 : 0,
       monthName: Dates.monthName(key),
       prevName: Dates.monthName(prevKey),
     };
   },
 
   /**
-   * Cómo cerraría el mes con lo agendado (suscripciones, gastos fijos y cuotas que faltan):
-   * acumulado desde hoy hasta el último día. Vacío si no queda nada agendado.
-   * Devuelve [valor del día `today`, del siguiente, …, del último].
+   * Proyección del mes: desde lo gastado hoy, suma cada pago agendado que falta (suscripciones,
+   * gastos fijos y cuotas) en su día, más lo que se suele gastar por día en lo demás (`dailyRate`).
+   * Devuelve [valor del día `today`, del siguiente, …, del último]; vacío si no hay nada que proyectar.
    */
-  planned(spent, pendingPerDay, today) {
-    if (!pendingPerDay.slice(today - 1).some(v => v > 0)) return [];
+  projection(spent, pendingPerDay, today, dailyRate = 0) {
+    const rest = pendingPerDay.slice(today - 1);
+    if (!dailyRate && !rest.some(v => v > 0)) return [];
     let total = spent;
-    return pendingPerDay.slice(today - 1).map(v => (total += v));
+    return rest.map((v, i) => (total += v + (i ? dailyRate : 0)));
   },
 
   /** Escala "linda" para el eje: 0, paso, 2·paso… */
@@ -69,9 +71,7 @@ export const MonthChart = {
     const pad = { top: 18, right: 14, bottom: 26, left: 50 };
     const plotW = width - pad.left - pad.right,
       plotH = height - pad.top - pad.bottom;
-    const yMax = this.niceMax(
-      Math.max(d.current.at(-1) ?? 0, d.previous.at(-1) ?? 0, d.planned.at(-1) ?? 0, d.budget) * 1.05,
-    );
+    const yMax = this.niceMax(Math.max(d.current.at(-1) ?? 0, d.previous.at(-1) ?? 0, d.projection.at(-1) ?? 0) * 1.05);
     const x = day => pad.left + ((day - 1) / Math.max(1, d.days - 1)) * plotW;
     const y = v => pad.top + plotH - (v / yMax) * plotH;
     const path = arr => arr.map((v, i) => `${i ? "L" : "M"}${x(i + 1).toFixed(1)},${y(v).toFixed(1)}`).join("");
@@ -82,13 +82,12 @@ export const MonthChart = {
     const area = d.current.length
       ? `${path(d.current)}L${x(d.current.length).toFixed(1)},${y(0)}L${x(1)},${y(0)}Z`
       : "";
-    const budgetY = d.budget ? y(d.budget) : null;
-    // Lo agendado arranca en el punto de hoy y escalona hasta el último día
-    const planPath = d.planned.length
-      ? `M${x(d.today).toFixed(1)},${y(lastCur).toFixed(1)}${d.planned.map((v, i) => `L${x(d.today + i).toFixed(1)},${y(v).toFixed(1)}`).join("")}`
+    // La proyección arranca en el punto de hoy y llega hasta el último día
+    const planPath = d.projection.length
+      ? `M${x(d.today).toFixed(1)},${y(lastCur).toFixed(1)}${d.projection.map((v, i) => `L${x(d.today + i).toFixed(1)},${y(v).toFixed(1)}`).join("")}`
       : "";
 
-    const summary = `Gasto acumulado de ${d.monthName}: ${Money.format(lastCur)} al día ${d.today}. ${d.prevName}, al mismo día: ${Money.format(lastPrevAtToday)}.${d.planned.length ? ` Con lo agendado, cerrarías el mes en al menos ${Money.format(d.planned.at(-1))}.` : ""}${d.budget ? ` Presupuesto: ${Money.format(d.budget)}.` : ""}`;
+    const summary = `Gasto acumulado de ${d.monthName}: ${Money.format(lastCur)} al día ${d.today}. ${d.prevName}, al mismo día: ${Money.format(lastPrevAtToday)}.${d.projection.length ? ` Proyección a fin de mes: ${Money.format(Math.round(d.projection.at(-1)))}.` : ""}`;
     box.setAttribute("aria-label", summary);
     box.innerHTML = String(html`
       <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" class="mchart__svg" aria-hidden="true">
@@ -97,18 +96,13 @@ export const MonthChart = {
           <text class="mchart__tick" x="${pad.left - 8}" y="${y(t) + 4}" text-anchor="end">${t ? Money.compact(t) : "0"}</text>`,
         )}
         ${xTicks.map(t => html`<text class="mchart__tick" x="${x(t)}" y="${height - 6}" text-anchor="middle">${t}</text>`)}
-        ${
-          budgetY !== null &&
-          html`<line class="mchart__budget" x1="${pad.left}" x2="${width - pad.right}" y1="${budgetY}" y2="${budgetY}"></line>
-          <text class="mchart__note" x="${width - pad.right}" y="${budgetY - 6}" text-anchor="end">Presupuesto</text>`
-        }
         ${d.previous.length > 1 && html`<path class="mchart__prev" d="${path(d.previous)}"></path>`}
         ${area && html`<path class="mchart__area" d="${area}"></path>`}
         ${d.current.length > 1 && html`<path class="mchart__line" pathLength="1" d="${path(d.current)}"></path>`}
         ${
           planPath &&
           html`<path class="mchart__plan" d="${planPath}"></path>
-          <circle class="mchart__plan-dot" cx="${x(d.days)}" cy="${y(d.planned.at(-1))}" r="4"></circle>`
+          <circle class="mchart__plan-dot" cx="${x(d.days)}" cy="${y(d.projection.at(-1))}" r="4"></circle>`
         }
         ${d.current.length > 0 && html`<circle class="mchart__dot" cx="${x(d.current.length)}" cy="${y(lastCur)}" r="5"></circle>`}
         <line class="mchart__cursor" x1="0" x2="0" y1="${pad.top}" y2="${pad.top + plotH}" display="none"></line>
@@ -127,7 +121,7 @@ export const MonthChart = {
       const day = clamp(Math.round(((event.clientX - rect.left - pad.left) / plotW) * (d.days - 1)) + 1, 1, d.days);
       const cur = d.current[day - 1],
         prev = d.previous[day - 1],
-        plan = day > d.today ? d.planned[day - d.today] : undefined;
+        plan = day > d.today ? d.projection[day - d.today] : undefined;
       cursor.setAttribute("x1", x(day));
       cursor.setAttribute("x2", x(day));
       cursor.setAttribute("display", "inline");
@@ -138,7 +132,7 @@ export const MonthChart = {
       } else cursorDot.setAttribute("display", "none");
       tip.innerHTML = String(html`<strong>Día ${day}</strong>
         ${(cur !== undefined || plan === undefined) && html`<span><i class="mchart__key mchart__key--cur"></i>${capitalize(d.monthName.split(" ")[0])}: ${cur === undefined ? "todavía no llegó" : Money.format(cur)}</span>`}
-        ${plan !== undefined && html`<span><i class="mchart__key mchart__key--plan"></i>Agendado: ${Money.format(plan)}</span>`}
+        ${plan !== undefined && html`<span><i class="mchart__key mchart__key--plan"></i>Proyección: ${Money.format(Math.round(plan))}</span>`}
         ${prev !== undefined && html`<span><i class="mchart__key mchart__key--prev"></i>${capitalize(d.prevName.split(" ")[0])}: ${Money.format(prev)}</span>`}`);
       tip.hidden = false;
       const tipW = tip.offsetWidth;

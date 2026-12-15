@@ -112,17 +112,16 @@ export const InicioViews = {
           : prev
             ? `A esta altura del mes pasado llevabas ${Money.format(prev)}: ${diff > 0 ? `vas ${Money.format(diff)} arriba` : diff < 0 ? `vas ${Money.format(-diff)} abajo` : "vas igual"}.`
             : `Llevás ${Money.format(cur)} gastados este mes.`;
-    const planned = d.planned.at(-1);
+    const projected = d.projection.at(-1);
     return html`<section class="card section mchart-card" aria-labelledby="mchart-title">
       <header class="card__head">
         <div><h2 class="card__title" id="mchart-title">${d.isCurrent ? "Así viene el mes" : `Así fue ${month}`}</h2><p class="small muted">${note}</p>
-        ${planned !== undefined && html`<p class="small muted mchart__forecast">Con lo agendado, cerrás el mes en al menos <strong>${Money.format(planned)}</strong>.</p>`}</div>
+        ${projected !== undefined && html`<p class="small muted mchart__forecast">Si seguís como venís, cerrarías el mes en unos <strong>${Money.format(Math.round(projected))}</strong>.</p>`}</div>
       </header>
       <div class="mchart__legend" aria-hidden="true">
         <span><i class="mchart__key mchart__key--cur"></i>${d.isCurrent ? "Este mes" : capitalize(month)}</span>
         <span><i class="mchart__key mchart__key--prev"></i>${d.isCurrent ? "Mes pasado" : capitalize(prevMonth)}</span>
-        ${d.planned.length > 0 && html`<span><i class="mchart__key mchart__key--plan"></i>Agendado</span>`}
-        ${d.budget > 0 && html`<span><i class="mchart__key mchart__key--budget"></i>Presupuesto</span>`}
+        ${d.projection.length > 0 && html`<span><i class="mchart__key mchart__key--plan"></i>Proyección</span>`}
       </div>
       <div class="mchart" id="month-chart" role="img"></div>
     </section>`;
