@@ -84,7 +84,7 @@ export const InicioViews = {
 
       ${isCurrent && Views.hero()}
 
-      <section class="card">
+      <section class="card card--week">
         <header class="card__head">
           <div><h2 class="card__title">Esta semana</h2>${week.length > 0 && html`<p class="small muted">${Money.format(weekTotal)} en ${week.length} ${week.length === 1 ? "pago" : "pagos"}</p>`}</div>
           <a class="link small" href="#/pagos">Ver todos</a>

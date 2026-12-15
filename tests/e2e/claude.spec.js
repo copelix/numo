@@ -53,7 +53,7 @@ test("abre y recorre todas las vistas en los dos temas, sin errores ni desbordes
   expect(errors).toEqual([]);
 });
 
-test("Inicio: el próximo pago como hoja de calendario, sin pie técnico, y el gráfico se recorre con el dedo sin seleccionar texto", async ({
+test("Inicio: el próximo pago con la semana que viene, el logo al pie, y el gráfico se recorre con el dedo sin seleccionar texto", async ({
   browser,
 }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -62,11 +62,16 @@ test("Inicio: el próximo pago como hoja de calendario, sin pie técnico, y el g
   const card = page.locator(".next-pay");
   await expect(card).toBeVisible();
   await expect(card.locator(".next-pay__name")).toHaveText(next.name);
-  await expect(card.locator(".next-pay__day")).toHaveText(String(Number(next.date.slice(8))));
+  // La semana que viene: 7 días, con el del pago marcado
+  await expect(card.locator(".next-pay__day")).toHaveCount(7);
+  if (next.days < 7)
+    await expect(card.locator(".next-pay__day.is-due .next-pay__n")).toHaveText(String(Number(next.date.slice(8))));
   await expect(card).toContainText("Próximo pago");
   // Sin el degradé de antes ni el pie con la versión y el estado de guardado
   await expect(page.locator(".hero")).toHaveCount(0);
   await expect(page.getByText(/Numo v\d/)).toHaveCount(0);
+  // En su lugar, solo el logo
+  await expect(page.locator(".brand-foot svg")).toHaveCount(1);
   // La versión queda en Ajustes generales
   await app(page, n => n.Router.go("ajustes"));
   await expect(page.getByText(/^Numo \d/)).toBeVisible();

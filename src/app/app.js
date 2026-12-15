@@ -65,7 +65,7 @@ export const App = {
     }
 
     this.renderNav(view);
-    main.innerHTML = String(html`${Views[view]()}`);
+    main.innerHTML = String(html`${Views[view]()}${Views.footer()}`);
     AfterRender[view]?.();
     const entering = resetScroll || !this.rendered || this.animateNext;
     this.rendered = true;

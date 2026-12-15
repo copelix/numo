@@ -43,63 +43,39 @@
   font-weight: 500;
 }
 
-/* Próximo pago: una hoja de calendario, el detalle y el monto */
+/* Próximo pago: qué y cuánto, y la semana que viene con el día del pago en celeste */
 .next-pay {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 16px;
+  gap: 14px;
   margin-bottom: var(--gap);
 }
-.next-pay--empty {
-  grid-template-columns: minmax(0, 1fr) auto;
+.next-pay__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-.next-pay__date {
-  display: grid;
-  justify-items: center;
-  width: 60px;
-  padding: 6px 0 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.next-pay__weekday,
-.next-pay__month {
-  font: 500 11px / 1.4 var(--label-font);
-  text-transform: uppercase;
+.next-pay__label {
+  font: 500 12px / 1.4 var(--label-font);
+  letter-spacing: 0.02em;
   color: var(--text-2);
 }
-.next-pay__day {
-  margin: 2px 0;
-  font-size: 26px;
-  font-weight: 600;
-  color: var(--text);
-}
-.next-pay--urgent .next-pay__date {
-  border-color: var(--accent);
-  box-shadow: inset 0 3px 0 var(--accent);
+.next-pay__main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
 }
 .next-pay__body {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
-}
-.next-pay__label {
-  font-size: 13px;
-  color: var(--text-2);
-}
-.next-pay__label strong {
-  font-weight: 500;
-  color: var(--text);
-}
-.next-pay--urgent .next-pay__label strong {
-  color: var(--accent);
 }
 .next-pay__name {
   overflow: hidden;
-  font-size: 17px;
+  font-size: 22px;
   font-weight: 600;
+  line-height: 1.15;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--text);
@@ -110,9 +86,74 @@
   gap: 2px;
 }
 .next-pay__amount {
-  font-size: 17px;
+  font-size: 22px;
   font-weight: 600;
+  line-height: 1.15;
   white-space: nowrap;
+}
+.next-pay__week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.next-pay__day {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 0 10px;
+  border-radius: var(--radius-md);
+  background: var(--item-hover-bg);
+  font-variant-numeric: tabular-nums;
+}
+.next-pay__wd {
+  font: 500 10.5px / 1.3 var(--label-font);
+  color: var(--text-2);
+}
+.next-pay__n {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+}
+.next-pay__day.is-today {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.next-pay__day.is-busy::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+.next-pay__day.is-due {
+  background: var(--brand-mark);
+}
+.next-pay__day.is-due .next-pay__wd,
+.next-pay__day.is-due .next-pay__n {
+  color: #fff;
+  font-weight: 600;
+}
+
+/* Esta semana: un velo suave con el celeste de la marca (cambia con el tema) */
+.card--week {
+  background: var(--week-bg);
+}
+
+/* Al final de cada pantalla, solo el logo */
+.brand-foot {
+  display: flex;
+  justify-content: center;
+  margin: 40px 0 8px;
+  opacity: 0.55;
+}
+.brand-foot__logo {
+  height: 22px;
+  width: auto;
 }
 
 /* Botones */

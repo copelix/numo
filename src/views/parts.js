@@ -1,3 +1,4 @@
+import { CONFIG } from "../config.js";
 import { Finance } from "../core/finance.js";
 import { Money } from "../core/money.js";
 import { Store } from "../core/store.js";
@@ -108,42 +109,60 @@ export const PartsViews = {
     </div><button type="button" class="btn btn--compact" data-action="clear-demo">Borrar ejemplos</button></div>`;
   },
 
-  /** "Próximo pago": una hoja de calendario con el día, qué se paga y cuánto. Sin degradés ni números gigantes. */
+  /**
+   * "Próximo pago": qué se paga y cuánto, y una tira con los próximos 7 días donde el día del pago
+   * va marcado con el celeste de la marca (los otros días con pagos llevan un punto).
+   */
   hero() {
     const upcoming = Finance.upcoming();
     const next = upcoming[0];
     if (!next) {
-      return html`<section class="card next-pay next-pay--empty" aria-label="Próximo pago">
-        <div class="next-pay__body">
-          <p class="next-pay__label">Próximo pago</p>
-          <p class="next-pay__name">Nada pendiente</p>
-          <p class="small muted">Agregá tus suscripciones para ver acá qué se viene.</p>
+      return html`<section class="card next-pay" aria-label="Próximo pago">
+        <header class="next-pay__head"><span class="next-pay__label">Próximo pago</span></header>
+        <div class="next-pay__main">
+          <div class="next-pay__body">
+            <p class="next-pay__name">Nada pendiente</p>
+            <p class="small muted">Agregá tus suscripciones para ver acá qué se viene.</p>
+          </div>
+          <button type="button" class="btn btn--primary btn--compact" data-action="new-subscription">Agregar</button>
         </div>
-        <button type="button" class="btn btn--primary btn--compact" data-action="new-subscription">Agregar</button>
       </section>`;
     }
-    const date = Dates.parse(next.date);
-    const weekday = date.toLocaleDateString("es-AR", { weekday: "short" }).replace(".", "");
-    const month = date.toLocaleDateString("es-AR", { month: "short" }).replace(".", "");
-    const urgent = next.days <= 1;
+    const today = Dates.today();
+    const week = Array.from({ length: 7 }, (_, i) => Dates.addDays(today, i));
+    const busy = new Set(upcoming.map(p => p.date));
+    const weekday = iso => Dates.parse(iso).toLocaleDateString("es-AR", { weekday: "short" }).replace(".", "");
     const sameDay = upcoming.filter(p => p.date === next.date).length - 1;
-    const details = [next.paymentMethod, sameDay > 0 ? `+${sameDay} ese día` : ""].filter(Boolean).join(" · ");
-    return html`<section class="card next-pay${urgent ? " next-pay--urgent" : ""}" aria-label="Próximo pago: ${next.name}, ${Dates.relative(next.days)}">
-      <div class="next-pay__date" aria-hidden="true">
-        <span class="next-pay__weekday">${weekday}</span>
-        <span class="next-pay__day">${date.getDate()}</span>
-        <span class="next-pay__month">${month}</span>
+    const details = [Dates.formatShort(next.date), next.paymentMethod, sameDay > 0 ? `+${sameDay} ese día` : ""]
+      .filter(Boolean)
+      .join(" · ");
+    return html`<section class="card next-pay" aria-label="Próximo pago: ${next.name}, ${Dates.relative(next.days)}">
+      <header class="next-pay__head">
+        <span class="next-pay__label">Próximo pago</span>
+        <span class="badge${next.days < CONFIG.soonDays ? " badge--soon" : ""}">${Dates.relative(next.days)}</span>
+      </header>
+      <div class="next-pay__main">
+        <div class="next-pay__body">
+          <p class="next-pay__name">${next.name}</p>
+          <p class="small muted">${details}</p>
+        </div>
+        <div class="next-pay__end">
+          <span class="next-pay__amount num">${Money.format(next.amount, next.currency)}</span>
+          ${next.currency !== Money.base && html`<span class="small muted num">${Money.format(Money.cost(next))}</span>`}
+        </div>
       </div>
-      <div class="next-pay__body">
-        <p class="next-pay__label">Próximo pago · <strong>${Dates.relative(next.days)}</strong></p>
-        <p class="next-pay__name">${next.name}</p>
-        ${details && html`<p class="small muted">${details}</p>`}
-      </div>
-      <div class="next-pay__end">
-        <span class="next-pay__amount num">${Money.format(next.amount, next.currency)}</span>
-        ${next.currency !== Money.base && html`<span class="small muted num">${Money.format(Money.cost(next))}</span>`}
-      </div>
+      <ol class="next-pay__week" aria-hidden="true">${week.map(
+        iso =>
+          html`<li class="next-pay__day${iso === next.date ? " is-due" : ""}${iso === today ? " is-today" : ""}${iso !== next.date && busy.has(iso) ? " is-busy" : ""}">
+            <span class="next-pay__wd">${weekday(iso)}</span><span class="next-pay__n">${Number(iso.slice(8))}</span>
+          </li>`,
+      )}</ol>
     </section>`;
+  },
+
+  /** Al final de cada pantalla, solo la marca. */
+  footer() {
+    return html`<footer class="brand-foot" aria-hidden="true"><svg class="brand-foot__logo" viewBox="40 28 465 200" focusable="false"><path class="brand__symbol" d="M48 220V92A48.5 48.5 0 0 1 145 92V164A14.5 14.5 0 0 0 174 164V36H208V164A48.5 48.5 0 0 1 111 164V92A14.5 14.5 0 0 0 82 92V220Z"/><path class="brand__word" transform="translate(141.5 220) scale(0.92)" d="M94.05 -100V-34A36 36 0 0 0 166.05 -34V-100H145.05V-34A15 15 0 0 1 115.05 -34V-100ZM188.1 0V-71.04A30.96 30.96 0 0 1 250.02 -71.04V0H229.02V-71.04A9.96 9.96 0 0 0 209.1 -71.04V0ZM229.02 0V-71.04A30.96 30.96 0 0 1 290.94 -71.04V0H269.94V-71.04A9.96 9.96 0 0 0 250.02 -71.04V0ZM310.26 -66A36 36 0 0 1 382.26 -66V-34A36 36 0 0 1 310.26 -34ZM331.26 -66V-34A15 15 0 0 0 361.26 -34V-66A15 15 0 0 0 331.26 -66Z"/></svg></footer>`;
   },
 
   accountCard() {
