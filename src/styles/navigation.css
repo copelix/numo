@@ -89,8 +89,8 @@
     display: none;
   }
   .nav--tabbar {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    display: flex;
+    gap: 4px;
     position: fixed;
     z-index: 30;
     left: calc(var(--tabbar-inset) + env(safe-area-inset-left, 0px));
@@ -102,23 +102,65 @@
     backdrop-filter: var(--bar-blur);
     border: 1px solid var(--line-strong);
     border-width: var(--tabbar-border-width);
-    border-radius: var(--radius-lg);
+    border-radius: 999px;
     box-shadow: var(--tabbar-shadow);
   }
+  /* La pestaña activa se estira y muestra su nombre; las demás quedan solo con el ícono.
+     Una píldora celeste se desliza hasta la activa (la mueve src/ui/tabbar.js). */
   .nav--tabbar .nav__link {
-    flex-direction: column;
+    position: relative;
+    z-index: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: row;
     justify-content: center;
-    gap: 3px;
-    min-height: 54px;
-    padding: 4px 0;
-    border-radius: 10px;
+    gap: 0;
+    min-height: var(--tab-h);
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 999px;
     font-size: var(--tabbar-size);
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: 0.01em;
     text-transform: none;
+    transition:
+      flex-grow var(--tab-time) var(--tab-ease),
+      color 0.3s,
+      transform 0.12s ease;
+  }
+  .nav--tabbar .nav__link span {
+    max-width: 0;
+    margin-left: 0;
+    overflow: hidden;
+    opacity: 0;
+    white-space: nowrap;
+    transition:
+      max-width var(--tab-time) var(--tab-ease),
+      margin var(--tab-time) var(--tab-ease),
+      opacity 0.3s;
   }
   .nav--tabbar .nav__link[aria-current="page"] {
-    background: var(--tabbar-active-bg);
-    color: var(--tabbar-active-fg);
+    flex-grow: var(--tab-grow-now, var(--tab-grow));
+    background: none;
+    color: var(--tab-on-pill);
+  }
+  .nav--tabbar .nav__link[aria-current="page"] span {
+    max-width: 160px;
+    margin-left: var(--tab-space);
+    opacity: 1;
+  }
+  .nav__pill {
+    position: absolute;
+    z-index: 0;
+    top: var(--tabbar-pad);
+    left: 0;
+    height: var(--tab-h);
+    border-radius: 999px;
+    background: var(--tab-pill-bg);
+    box-shadow: var(--tab-pill-shadow);
+    transition:
+      transform var(--tab-time) var(--tab-ease),
+      width var(--tab-time) var(--tab-ease);
   }
 }

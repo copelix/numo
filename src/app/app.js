@@ -7,12 +7,13 @@ import { Finance } from "../core/finance.js";
 import { Inflation } from "../core/inflation.js";
 import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
-import { attrs, html } from "../lib/html.js";
+import { html } from "../lib/html.js";
 import { $, clamp, isNumberText, numberText, toNumber } from "../lib/utils.js";
 import { Sync } from "../sync/sync.js";
 import { icon } from "../ui/icons.js";
 import { Modal } from "../ui/modal.js";
 import { Motion } from "../ui/motion.js";
+import { Tabbar } from "../ui/tabbar.js";
 import { Theme } from "../ui/theme.js";
 import { Toast } from "../ui/toast.js";
 import { AfterRender, Views } from "../views/index.js";
@@ -20,13 +21,27 @@ import { AfterRender, Views } from "../views/index.js";
 export const App = {
   renderNav(current) {
     const section = ROUTES.find(r => r.id === current)?.parent ?? current;
-    const links = wide =>
-      ROUTES.filter(r => r.main).map(
-        r =>
-          html`<a class="nav__link" href="#/${r.id}"${attrs({ "aria-current": r.id === section ? "page" : false })}>${icon(r.icon)}<span>${wide ? (r.wide ?? r.label) : r.label}</span></a>`,
-      );
-    $(".nav--top").innerHTML = String(html`${links(true)}`);
-    $(".nav--tabbar").innerHTML = String(html`${links(false)}`);
+    const routes = ROUTES.filter(r => r.main);
+    // Las pestañas se arman una sola vez; después solo cambia cuál está activa, así la barra se puede animar
+    const sync = (nav, wide) => {
+      const fresh = nav.querySelectorAll(".nav__link").length !== routes.length;
+      if (fresh)
+        nav.innerHTML = String(
+          html`${!wide && html`<span class="nav__pill" aria-hidden="true"></span>`}${routes.map(
+            r =>
+              html`<a class="nav__link" href="#/${r.id}" data-route="${r.id}">${icon(r.icon)}<span>${wide ? (r.wide ?? r.label) : r.label}</span></a>`,
+          )}`,
+        );
+      for (const a of nav.querySelectorAll(".nav__link")) {
+        if (a.dataset.route === section) a.setAttribute("aria-current", "page");
+        else a.removeAttribute("aria-current");
+      }
+      return fresh;
+    };
+    sync($(".nav--top"), true);
+    const tabbar = $(".nav--tabbar");
+    const fresh = sync(tabbar, false);
+    Tabbar.place(tabbar, { animate: !fresh && !Motion.reduced() });
     // El "+" de arriba se adapta: en Suscripciones agrega una suscripción; en el resto pregunta gasto o ingreso
     const add = $("#topbar-add");
     const target =
