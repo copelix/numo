@@ -194,10 +194,24 @@ export const Demo = {
     );
 
     state.goals.push(
-      Schema.goal({ name: "Fondo de emergencia", target: 1000000, saved: 380000, deadline: plus(180), demo: true }),
+      Schema.goal(
+        { name: "Fondo de emergencia", target: 1000000, saved: 380000, deadline: plus(180), demo: true },
+        state.settings.baseCurrency,
+      ),
     );
     state.goals.push(
-      Schema.goal({ name: "Vacaciones", target: 1500000, saved: 450000, deadline: plus(270), demo: true }),
+      Schema.goal(
+        {
+          name: "Vacaciones",
+          target: 2500,
+          currency: "USD",
+          saved: 450000,
+          savedUsd: 600,
+          deadline: plus(270),
+          demo: true,
+        },
+        state.settings.baseCurrency,
+      ),
     );
     if (!Object.keys(state.categoryBudgets).length)
       state.categoryBudgets = { comida: 160000, entretenimiento: 40000, transporte: 60000 };

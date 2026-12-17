@@ -40,6 +40,10 @@ export const MasViews = {
       : "Compras en cuotas que se registran solas cada mes";
     const lastIpc = Inflation.lastKnown();
     const inflationText = `${Inflation.pct(Inflation.rate(lastIpc))} en ${Dates.monthName(lastIpc)} · tus gastos en pesos de hoy`;
+    const topesCount = Object.keys(st.categoryBudgets).length;
+    const topesText = topesCount
+      ? `${topesCount} ${topesCount === 1 ? "categoría con tope" : "categorías con tope"} · este mes`
+      : "Un máximo de gasto por categoría";
     const entry = (id, description, badge) => {
       const r = route(id);
       return html`<li><a class="item item--button item--link" href="#/${id}">
@@ -63,9 +67,12 @@ export const MasViews = {
           `${next30 ? `${next30} ${next30 === 1 ? "pago" : "pagos"} en los próximos 30 días` : "Calendario de vencimientos"} · avisos en tu calendario`,
         ),
         entry(
-          "planear",
-          `${st.goals.length} ${st.goals.length === 1 ? "meta de ahorro" : "metas de ahorro"} · topes por categoría`,
+          "metas",
+          st.goals.length
+            ? `${st.goals.length} ${st.goals.length === 1 ? "meta" : "metas"} de ahorro · en pesos o dólares`
+            : "Ahorrá para algo, en pesos o en dólares",
         ),
+        entry("topes", topesText),
         entry("cuotas", cuotasText),
         entry("informes", "Gastos e ingresos por mes y por categoría · comparados con la inflación"),
         entry("inflacion", inflationText, Inflation.missing().length ? "Falta un dato" : ""),

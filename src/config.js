@@ -111,7 +111,8 @@ export const ROUTES = [
   // Páginas dentro de "Más"
   { id: "cuenta", title: "Tu cuenta", icon: "cloud", parent: "mas" },
   { id: "pagos", title: "Próximos pagos", icon: "calendar", parent: "mas" },
-  { id: "planear", title: "Metas y topes", icon: "target", parent: "mas" },
+  { id: "metas", title: "Metas", icon: "target", parent: "mas" },
+  { id: "topes", title: "Topes", icon: "gauge", parent: "mas" },
   { id: "cuotas", title: "Cuotas", icon: "card", parent: "mas" },
   { id: "compartido", title: "Gasto compartido", icon: "users", parent: "compartidos" },
   { id: "informes", title: "Informes", icon: "chart", parent: "mas" },
