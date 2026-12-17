@@ -12,7 +12,8 @@ const VIEWS = [
   "compartidos",
   "inflacion",
   "pagos",
-  "planear",
+  "metas",
+  "topes",
   "ajustes",
   "cambio",
   "datos",
@@ -1060,5 +1061,65 @@ test("tu parte de un gasto compartido entra sola a tus gastos, y «Pasar a autom
       ),
     )
     .toEqual(["manual"]);
+  expect(errors).toEqual([]);
+});
+
+test("Metas y Topes van separados en Más, y una meta en dólares suma lo ahorrado en pesos y en dólares", async ({
+  context,
+}) => {
+  const { page, errors } = await open(context, new Map());
+  await app(page, n =>
+    n.Store.commit(s => {
+      s.settings.dolar = { ...s.settings.dolar, source: "manual" };
+      s.settings.rates.ARS = 1000;
+      s.goals = [];
+    }),
+  );
+  await page.locator(".nav--tabbar").getByRole("link", { name: "Más" }).click();
+  const tools = page.locator(".menu-group", { hasText: "Herramientas" }).locator(".item__title > span:first-child");
+  await expect(tools).toHaveText(["Próximos pagos", "Metas", "Topes", "Cuotas", "Informes", "Inflación"]);
+
+  // Topes, solo
+  await page.getByRole("link", { name: /^Topes/ }).click();
+  await expect(page.locator(".page-title")).toHaveText("Topes");
+  await expect(page.locator("[data-budget]").first()).toBeVisible();
+  await expect(page.getByText("Metas de ahorro")).toHaveCount(0);
+
+  // Metas: una en dólares con plata en las dos monedas
+  await page.locator(".back-link").click();
+  await page.getByRole("link", { name: /^Metas/ }).click();
+  await expect(page.locator(".page-title")).toHaveText("Metas");
+  await expect(page.locator("[data-budget]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Nueva meta" }).click();
+  const modal = page.locator("dialog[open]");
+  await modal.locator('input[name="name"]').fill("Viaje");
+  await modal.locator('input[name="target"]').fill("2.000");
+  await modal.locator('select[name="currency"]').selectOption("USD");
+  await modal.locator('input[name="saved"]').fill("300.000");
+  await modal.locator('input[name="savedUsd"]').fill("200");
+  await modal.getByRole("button", { name: "Guardar" }).click();
+  const goal = await app(page, n => n.Store.state.goals[0]);
+  expect(goal).toMatchObject({ name: "Viaje", target: 2000, currency: "USD", saved: 300000, savedUsd: 200 });
+  const card = page.locator("li.card", { hasText: "Viaje" });
+  await expect(card).toContainText("US$ 500 de US$ 2.000 · 25%");
+  await expect(card.locator(".goal-parts")).toContainText("$ 300.000 + US$ 200");
+
+  // Sumar ahorro en dólares
+  await card.getByRole("button", { name: "Sumar ahorro" }).click();
+  await modal.locator('input[name="amount"]').fill("1500");
+  await modal.locator('select[name="currency"]').selectOption("USD");
+  await modal.getByRole("button", { name: "Sumar" }).click();
+  await expect(page.getByText("¡Llegaste a la meta “Viaje”!")).toBeVisible();
+  expect(await app(page, n => n.Store.state.goals[0].savedUsd)).toBe(1700);
+  await expect(card).toContainText("Cumplida");
+
+  // La dirección vieja lleva a Metas
+  await page.evaluate(() => {
+    location.hash = "#/inicio";
+  });
+  await page.evaluate(() => {
+    location.hash = "#/planear";
+  });
+  await expect(page.locator(".page-title")).toHaveText("Metas");
   expect(errors).toEqual([]);
 });

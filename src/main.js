@@ -8,6 +8,7 @@ import * as config from "./config.js";
 import * as coreDemo from "./core/demo.js";
 import * as coreDolar from "./core/dolar.js";
 import * as coreFinance from "./core/finance.js";
+import * as coreGoals from "./core/goals.js";
 import * as coreInflation from "./core/inflation.js";
 import * as coreMoney from "./core/money.js";
 import * as coreSchema from "./core/schema.js";
@@ -125,6 +126,7 @@ window.__numo = Object.assign(
   coreDemo,
   coreDolar,
   coreFinance,
+  coreGoals,
   coreInflation,
   coreMoney,
   coreSchema,

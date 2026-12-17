@@ -4,13 +4,17 @@ import { ROUTES } from "../config.js";
 /* =========================================================================
    14. APP: navegación, acciones y arranque
    ========================================================================= */
+/** Direcciones viejas que siguen andando: "Metas y topes" era una sola página. */
+const ALIASES = { planear: "metas" };
+
 export const Router = {
   route: null,
   isValid: id => ROUTES.some(r => r.id === id),
   /** Permite abrir directo una sección con un ancla simple, por ejemplo #pagos. */
   fromURL() {
     try {
-      const id = location.hash.replace(/^#\/?/, "");
+      const raw = location.hash.replace(/^#\/?/, "");
+      const id = ALIASES[raw] ?? raw;
       return this.isValid(id) ? id : null;
     } catch {
       return null;

@@ -1,3 +1,4 @@
+import { Goals } from "../core/goals.js";
 import { Money } from "../core/money.js";
 import { Store } from "../core/store.js";
 import { Dates } from "../lib/dates.js";
@@ -11,14 +12,28 @@ export const PlanningForms = {
   goal(id) {
     const existing = id ? Store.state.goals.find(g => g.id === id) : null;
     if (id && !existing) return;
-    const g = existing ?? { name: "", target: "", saved: "", deadline: "" };
+    const g = existing ?? { name: "", target: "", currency: Money.base, saved: "", savedUsd: "", deadline: "" };
+    const currencies = Goals.currencies();
+    const both = currencies.length > 1;
     Modal.open({
       title: existing ? "Editar meta" : "Nueva meta de ahorro",
       body: html`<div class="form-grid">
         ${Field.input({ label: "Nombre", name: "name", value: g.name, required: true, maxlength: 60, placeholder: "Viaje, fondo de emergencia…", full: true })}
-        ${Field.number({ label: `Objetivo (${Money.base})`, name: "target", value: g.target, required: true, min: "1" })}
-        ${Field.number({ label: "Ahorrado hasta ahora", name: "saved", value: g.saved })}
+        ${Field.number({ label: "Objetivo", name: "target", value: g.target, required: true, min: "1" })}
+        ${
+          both
+            ? Field.select({
+                label: "Moneda del objetivo",
+                name: "currency",
+                value: g.currency,
+                options: currencies.map(c => [c, Goals.currencyName(c)]),
+              })
+            : html`<input type="hidden" name="currency" value="${currencies[0]}">`
+        }
+        ${Field.number({ label: both ? `Ahorrado en ${Goals.currencyName(Money.base).toLowerCase()}` : "Ahorrado hasta ahora", name: "saved", value: g.saved || "" })}
+        ${both && Field.number({ label: "Ahorrado en dólares", name: "savedUsd", value: g.savedUsd || "" })}
         ${Field.input({ label: "Fecha límite (opcional)", name: "deadline", type: "date", value: g.deadline, full: true, min: Dates.today() })}
+        ${both && html`<p class="small muted field--full">Si ahorrás en las dos monedas, las sumamos al dólar que elegiste en Tipos de cambio.</p>`}
       </div>`,
       onDelete:
         existing &&
@@ -27,20 +42,21 @@ export const PlanningForms = {
             state.goals = state.goals.filter(x => x.id !== id);
           })),
       onSubmit: data => {
+        const savedUsd = both ? Math.max(0, toNumber(data.savedUsd)) : 0;
         const values = {
           name: data.name.trim(),
           target: toNumber(data.target),
+          currency: currencies.includes(data.currency) ? data.currency : Money.base,
           saved: Math.max(0, toNumber(data.saved)),
           deadline: data.deadline,
         };
         Store.commit(state => {
-          if (existing) {
-            Object.assign(
-              state.goals.find(x => x.id === id),
-              values,
-            );
-            delete state.goals.find(x => x.id === id).demo;
-          } else state.goals.push({ id: uid(), ...values });
+          const goal = existing ? state.goals.find(x => x.id === id) : { id: uid() };
+          Object.assign(goal, values);
+          if (savedUsd > 0) goal.savedUsd = savedUsd;
+          else delete goal.savedUsd;
+          delete goal.demo;
+          if (!existing) state.goals.push(goal);
         });
       },
     });
@@ -49,21 +65,37 @@ export const PlanningForms = {
   contribution(id) {
     const goal = Store.state.goals.find(g => g.id === id);
     if (!goal) return;
+    const currencies = Goals.currencies();
+    const p = Goals.progress(goal);
     Modal.open({
       title: `Sumar a “${goal.name}”`,
-      description: `Llevás ${Money.format(goal.saved)} de ${Money.format(goal.target)}.`,
+      description: `Llevás ${Money.format(p.saved, goal.currency)} de ${Money.format(goal.target, goal.currency)}.`,
       submitLabel: "Sumar",
-      body: html`<div class="form-grid">${Field.number({ label: `Monto (${Money.base})`, name: "amount", required: true, min: "0.01", full: true })}</div>`,
+      body: html`<div class="form-grid">
+        ${Field.number({ label: "Monto", name: "amount", required: true, min: "0.01", full: currencies.length === 1 })}
+        ${
+          currencies.length > 1 &&
+          Field.select({
+            label: "Moneda",
+            name: "currency",
+            value: goal.currency,
+            options: currencies.map(c => [c, Goals.currencyName(c)]),
+          })
+        }
+      </div>`,
       onSubmit: data => {
         const amount = toNumber(data.amount);
+        const usd = currencies.length > 1 && data.currency === "USD";
         Store.commit(state => {
-          state.goals.find(g => g.id === id).saved += amount;
+          const g = state.goals.find(x => x.id === id);
+          if (usd) g.savedUsd = (g.savedUsd || 0) + amount;
+          else g.saved += amount;
         });
         const updated = Store.state.goals.find(g => g.id === id);
         Toast.show(
-          updated.saved >= updated.target
+          Goals.progress(updated).done
             ? `¡Llegaste a la meta “${updated.name}”!`
-            : `Sumaste ${Money.format(amount)}.`,
+            : `Sumaste ${Money.format(amount, usd ? "USD" : Money.base)}.`,
         );
       },
     });

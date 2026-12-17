@@ -120,7 +120,7 @@ export const Schema = {
         .map(e => this.expense(e, ctx))
         .filter(Boolean),
       goals: asArray(src.goals)
-        .map(g => this.goal(g))
+        .map(g => this.goal(g, settings.baseCurrency))
         .filter(Boolean),
       incomes: asArray(src.incomes)
         .map(i => this.income(i))
@@ -372,13 +372,18 @@ export const Schema = {
     };
   },
 
-  goal(g) {
+  /** Meta de ahorro. `target` va en `currency` (las metas viejas no la tienen: eran en tu moneda);
+      `saved` es lo ahorrado en tu moneda y `savedUsd` lo ahorrado en dólares. */
+  goal(g, base = "ARS") {
     if (!g || !String(g.name ?? "").trim() || toNumber(g.target) <= 0) return null;
+    const savedUsd = Math.max(0, toNumber(g.savedUsd));
     return {
       id: String(g.id || uid()),
       name: String(g.name).trim().slice(0, 60),
       target: toNumber(g.target),
+      currency: CURRENCIES.includes(g.currency) ? g.currency : base,
       saved: Math.max(0, toNumber(g.saved)),
+      ...(savedUsd > 0 ? { savedUsd } : {}),
       deadline: Dates.isValid(g.deadline) ? g.deadline : "",
       ...(g.demo ? { demo: true } : {}),
     };
