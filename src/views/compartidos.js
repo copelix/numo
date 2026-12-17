@@ -211,7 +211,7 @@ export const CompartidosViews = {
                 } Se cambia o se borra junto con el gasto del grupo.</p>`
               : myExpense
                 ? html`<p class="small muted section">Anotaste tu parte a mano. Con «Pasar a automático», cada gasto del grupo suma tu parte por separado y se actualiza solo.</p>`
-                : html`<p class="small muted section">Tu parte de este grupo no entra en tus gastos. Para sumarla, prendé «Sumar mi parte a mis gastos» en Editar: entran todos los gastos del grupo, con su fecha.</p>`
+                : html`<p class="small muted section">Tu parte de este grupo no entra en tus gastos. Con «Sumar mi parte a mis gastos», cada gasto del grupo suma tu parte con su fecha y se actualiza solo.</p>`
           }
           <div class="btn-row section">
             <button type="button" class="btn btn--primary" data-action="share-shared" data-id="${ev.id}"${attrs({ disabled: !ev.items.length })}>Mandar al grupo</button>
@@ -221,7 +221,8 @@ export const CompartidosViews = {
                 : myExpense
                   ? html`<button type="button" class="btn" data-action="edit-expense" data-id="${myExpense.id}">Ver mi gasto</button>
                     <button type="button" class="btn" data-action="shared-auto" data-id="${ev.id}">Pasar a automático</button>`
-                  : html`<button type="button" class="btn" data-action="shared-mine" data-id="${ev.id}"${attrs({ disabled: myShare < 0.5 })}>Anotar mi parte (${Money.format(myShare, ev.currency)})</button>`
+                  : html`<button type="button" class="btn" data-action="shared-auto" data-id="${ev.id}">Sumar mi parte a mis gastos</button>
+                    <button type="button" class="btn" data-action="shared-mine" data-id="${ev.id}"${attrs({ disabled: myShare < 0.5 })}>Anotar mi parte (${Money.format(myShare, ev.currency)})</button>`
             }
             ${multi && html`<button type="button" class="btn" data-action="shared-convert" data-id="${ev.id}"${attrs({ disabled: settled })}>Pasar todo a una moneda</button>`}
             ${ev.items.length > 0 && html`<button type="button" class="btn" data-action="shared-pay" data-id="${ev.id}">Registrar un pago</button>`}

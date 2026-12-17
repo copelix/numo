@@ -301,9 +301,29 @@ test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y
   await expect(modal).toContainText("Sumarte a “Asado”");
   await expect(modal.getByLabel("Mateo")).toHaveCount(0); // ya tiene cuenta: no se puede elegir
   await modal.getByLabel("Ana").check();
+  // Igual que para quien crea el grupo, su parte entra sola en sus gastos (viene tildado)
+  await expect(modal.getByLabel(/Sumar mi parte a mis gastos/)).toBeChecked();
   await modal.getByRole("button", { name: "Sumarme" }).click();
   await expect(ana.getByText("te sumaste como Ana")).toBeVisible();
   await expect(ana.getByRole("button", { name: /Carne/ })).toBeVisible();
+  await expect(ana.getByText(/Tu parte entra sola en tus gastos: 1 gasto/)).toBeVisible();
+  expect(await app(ana, n => n.Store.state.expenses.filter(e => e.shared).map(e => [e.description, e.amount]))).toEqual(
+    [["Carne · Asado", 20000]],
+  );
+
+  // Quien se sumó antes de este cambio lo tenía apagado: la app lo prende una sola vez y avisa
+  await app(ana, n =>
+    n.Store.commit(state => {
+      state.shared.find(g => g.cloud).personal = "off";
+      delete state.settings.sharedAutoJoined;
+      n.SharedPersonal.sync(state);
+    }),
+  );
+  await app(ana, n => n.Sync.pullShared({ force: true }));
+  await expect(ana.getByText("Tu parte del grupo al que te sumaste ahora entra sola en tus gastos.")).toBeVisible();
+  await expect.poll(() => app(ana, n => n.Store.state.expenses.filter(e => e.shared).length)).toBe(1);
+  expect(await app(ana, n => n.Store.state.shared.find(g => g.cloud).personal)).toBe("auto");
+  expect(await app(ana, n => n.Store.state.settings.sharedAutoJoined)).toBe(true);
   expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(false);
 
   // Ana carga sus datos para que le paguen
@@ -329,6 +349,8 @@ test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y
   await expect
     .poll(() => app(ana, n => n.Store.state.shared.some(g => g.id === "33333333-3333-3333-3333-333333333333")))
     .toBe(false);
+  // y su parte deja de estar en sus gastos
+  await expect.poll(() => app(ana, n => n.Store.state.expenses.filter(e => e.shared).length)).toBe(0);
   expect(errors).toEqual([]);
   await a.close();
   await b.close();

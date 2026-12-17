@@ -88,6 +88,24 @@ export const SharedPersonal = {
     return changes;
   },
 
+  /**
+   * Una sola vez por cuenta: prende "personal: auto" en los grupos a los que te sumaste con un link.
+   * Antes quedaban apagados sin que pudieras elegirlo (el formulario para sumarse no lo ofrecía y
+   * «Editar» es solo del dueño). Deja afuera los grupos donde anotaste tu parte a mano, para no
+   * contarla dos veces. Devuelve cuántos prendió, o null si ya se hizo antes.
+   */
+  adoptJoined(state, groups = state.shared) {
+    if (state.settings.sharedAutoJoined) return null;
+    let count = 0;
+    for (const ev of groups) {
+      if (!ev.cloud || ev.cloud.role === "owner" || ev.personal === "auto" || ev.expenseId) continue;
+      ev.personal = "auto";
+      count++;
+    }
+    state.settings.sharedAutoJoined = true;
+    return count;
+  },
+
   /** Los gastos personales que vienen de un grupo. */
   linked(state, groupId) {
     return state.expenses.filter(e => e.shared?.group === groupId);

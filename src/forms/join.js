@@ -93,6 +93,7 @@ export const JoinForms = {
         <div class="field--full" data-new-name${attrs({ hidden: Boolean(free.length) })}>
           ${Field.input({ label: "Tu nombre", name: "name", value: Cloud.name ?? "", maxlength: 30, autocomplete: "given-name", full: true })}
         </div>
+        ${Field.checkbox({ label: "Sumar mi parte a mis gastos (entra sola en estadísticas y presupuestos)", name: "personal", checked: true })}
         <p class="form-error field--full" role="alert" data-join-error></p>
       </div>`,
       onReady: form => {
@@ -115,7 +116,17 @@ export const JoinForms = {
           .then(async groupId => {
             Storage.remove(PENDING);
             Modal.close("submit");
+            // Los grupos de antes se ponen al día ahora, así este respeta lo que elegiste en el tilde
+            if (!Store.state.settings.sharedAutoJoined) Store.commit(state => SharedPersonal.adoptJoined(state));
             await Sync.pullShared({ force: true });
+            // Igual que para quien crea el grupo: tu parte entra sola en tus gastos, salvo que la destildes
+            if (data.personal === "on")
+              Store.commit(state => {
+                const group = state.shared.find(g => g.id === groupId);
+                if (!group) return;
+                group.personal = "auto";
+                SharedPersonal.sync(state);
+              });
             openGroup(groupId);
             Toast.show(`Te sumaste a “${info.name}”.`);
           })
