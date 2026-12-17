@@ -426,7 +426,9 @@ export const Sync = {
       // Una sola vez: los grupos a los que te sumaste antes quedan sumando tu parte a tus gastos
       const adopted = SharedPersonal.adoptJoined(Store.state, groups);
       const before = JSON.stringify(Store.state.shared.filter(g => g.cloud));
-      if (adopted === null && JSON.stringify(groups) === before) return;
+      // Si no había nada que prender, la marca se guarda con el próximo cambio: guardar ahora solo por
+      // ella podría pisar lo que se cargó en otro dispositivo
+      if (!adopted && JSON.stringify(groups) === before) return;
       Store.state.shared = [...Store.state.shared.filter(g => !g.cloud), ...groups];
       if (adopted > 0)
         this.ui.notify(
@@ -435,7 +437,7 @@ export const Sync = {
             : `Tu parte de los ${adopted} grupos a los que te sumaste ahora entra sola en tus gastos.`,
         );
       // Tu parte de lo que cargaron otros entra a tus gastos: eso sí se guarda en tu cuenta
-      if (Finance.settle() || adopted !== null) Store.save();
+      if (Finance.settle() || adopted) Store.save();
       else {
         Store.persist();
         this.ui.render();
