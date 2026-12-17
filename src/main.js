@@ -13,6 +13,7 @@ import * as coreInflation from "./core/inflation.js";
 import * as coreMoney from "./core/money.js";
 import * as coreSchema from "./core/schema.js";
 import * as coreShared from "./core/shared.js";
+import * as coreSharedPersonal from "./core/shared-personal.js";
 import * as coreStore from "./core/store.js";
 import * as coreTransfer from "./core/transfer.js";
 import * as formsAuth from "./forms/auth.js";
@@ -131,6 +132,7 @@ window.__numo = Object.assign(
   coreMoney,
   coreSchema,
   coreShared,
+  coreSharedPersonal,
   coreStore,
   coreTransfer,
   formsAuth,

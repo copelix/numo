@@ -167,3 +167,43 @@ describe("tu parte de los gastos compartidos entra sola a tus gastos", () => {
     expect(Store.hasUserData()).toBe(false);
   });
 });
+
+describe("grupos a los que te sumaste antes de poder elegir", () => {
+  const joined = (id, extra = {}) => ({
+    id,
+    personal: "off",
+    cloud: { role: "member", me: "m1", accounts: [] },
+    ...extra,
+  });
+
+  it("prende tu parte una sola vez, salvo en los tuyos y en los que anotaste a mano", () => {
+    const state = {
+      settings: {},
+      shared: [
+        joined("a"),
+        joined("b", { expenseId: "manual" }),
+        joined("c", { cloud: { role: "owner", me: "m1", accounts: [] } }),
+        { id: "local", personal: "off" },
+      ],
+    };
+    expect(SharedPersonal.adoptJoined(state)).toBe(1);
+    expect(state.shared.map(g => g.personal)).toEqual(["auto", "off", "off", "off"]);
+    expect(state.settings.sharedAutoJoined).toBe(true);
+    // Lo que elijas después se respeta: no vuelve a prenderse
+    state.shared[0].personal = "off";
+    expect(SharedPersonal.adoptJoined(state)).toBeNull();
+    expect(state.shared[0].personal).toBe("off");
+  });
+
+  it("puede trabajar sobre los grupos recién traídos de la nube", () => {
+    const state = { settings: {}, shared: [] };
+    const groups = [joined("a")];
+    expect(SharedPersonal.adoptJoined(state, groups)).toBe(1);
+    expect(groups[0].personal).toBe("auto");
+  });
+
+  it("la marca se conserva al normalizar los datos guardados", () => {
+    const st = Schema.normalize({ version: 2, settings: { sharedAutoJoined: true } });
+    expect(st.settings.sharedAutoJoined).toBe(true);
+  });
+});

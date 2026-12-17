@@ -116,6 +116,8 @@ export const JoinForms = {
           .then(async groupId => {
             Storage.remove(PENDING);
             Modal.close("submit");
+            // Los grupos de antes se ponen al día ahora, así este respeta lo que elegiste en el tilde
+            if (!Store.state.settings.sharedAutoJoined) Store.commit(state => SharedPersonal.adoptJoined(state));
             await Sync.pullShared({ force: true });
             // Igual que para quien crea el grupo: tu parte entra sola en tus gastos, salvo que la destildes
             if (data.personal === "on")

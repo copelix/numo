@@ -310,6 +310,20 @@ test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y
   expect(await app(ana, n => n.Store.state.expenses.filter(e => e.shared).map(e => [e.description, e.amount]))).toEqual(
     [["Carne · Asado", 20000]],
   );
+
+  // Quien se sumó antes de este cambio lo tenía apagado: la app lo prende una sola vez y avisa
+  await app(ana, n =>
+    n.Store.commit(state => {
+      state.shared.find(g => g.cloud).personal = "off";
+      delete state.settings.sharedAutoJoined;
+      n.SharedPersonal.sync(state);
+    }),
+  );
+  await app(ana, n => n.Sync.pullShared({ force: true }));
+  await expect(ana.getByText("Tu parte del grupo al que te sumaste ahora entra sola en tus gastos.")).toBeVisible();
+  await expect.poll(() => app(ana, n => n.Store.state.expenses.filter(e => e.shared).length)).toBe(1);
+  expect(await app(ana, n => n.Store.state.shared.find(g => g.cloud).personal)).toBe("auto");
+  expect(await app(ana, n => n.Store.state.settings.sharedAutoJoined)).toBe(true);
   expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(false);
 
   // Ana carga sus datos para que le paguen
