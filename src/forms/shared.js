@@ -727,9 +727,9 @@ export const SharedForms = {
     const manual = ev.expenseId && Store.state.expenses.find(e => e.id === ev.expenseId);
     const count = ev.items.filter(it => (Split.shares(it)[Shared.me(ev)] ?? 0) > 0).length;
     const ok = await Modal.confirm({
-      title: "Pasar a automático",
+      title: manual ? "Pasar a automático" : "Sumar mi parte a mis gastos",
       message: `${manual ? `Se borra el gasto que anotaste a mano (“${manual.description}”, ${Money.format(manual.amount, manual.currency)}) y tu parte` : "Tu parte"} se reemplaza por ${count} ${count === 1 ? "gasto vinculado" : "gastos vinculados"}, uno por cada gasto del grupo donde tenés parte. Si cambia un gasto del grupo, cambia el tuyo. Lo podés deshacer.`,
-      confirmLabel: "Pasar a automático",
+      confirmLabel: manual ? "Pasar a automático" : "Sumar",
     });
     if (!ok) return;
     Store.commitWithUndo("Tu parte ahora entra sola en tus gastos.", state => {

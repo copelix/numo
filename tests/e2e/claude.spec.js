@@ -1123,3 +1123,52 @@ test("Metas y Topes van separados en Más, y una meta en dólares suma lo ahorra
   await expect(page.locator(".page-title")).toHaveText("Metas");
   expect(errors).toEqual([]);
 });
+
+test("un grupo donde tu parte no entra en tus gastos ofrece sumarla desde el grupo, sin pasar por Editar", async ({
+  context,
+}) => {
+  const { page, errors } = await open(context, new Map());
+  const modal = page.locator("#modal");
+  await app(page, n => {
+    n.Store.commit(state => {
+      state.shared.push(
+        n.Schema.sharedEvent({
+          id: "apagado",
+          name: "Viaje",
+          personal: "off",
+          currency: "ARS",
+          members: [
+            { id: "m1", name: "Yo" },
+            { id: "m2", name: "Feli" },
+          ],
+          items: [
+            {
+              id: "i1",
+              description: "Nafta",
+              amount: 30000,
+              date: n.Dates.today(),
+              payers: [{ m: "m2", amount: 30000 }],
+              split: { mode: "equal", among: ["m1", "m2"] },
+            },
+          ],
+          payments: [],
+        }),
+      );
+    });
+    n.UIState.sharedId = "apagado";
+    n.Router.go("compartido");
+  });
+  await expect(page.getByText("Tu parte de este grupo no entra en tus gastos")).toBeVisible();
+  await expect(page.getByText(/en Editar/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Sumar mi parte a mis gastos" }).click();
+  await expect(modal.locator(".modal__title")).toHaveText("Sumar mi parte a mis gastos");
+  await modal.getByRole("button", { name: "Sumar" }).click();
+  await expect(page.getByText(/Tu parte entra sola en tus gastos: 1 gasto/)).toBeVisible();
+  // Entra en Inicio, en lo gastado este mes
+  expect(
+    await app(page, n => n.Store.state.expenses.filter(e => e.shared?.group === "apagado").map(e => e.amount)),
+  ).toEqual([15000]);
+  await app(page, n => n.Router.go("movimientos"));
+  await expect(page.locator(".item", { hasText: "Nafta · Viaje" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
