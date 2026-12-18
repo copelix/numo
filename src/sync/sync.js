@@ -231,7 +231,9 @@ export const Sync = {
     }
 
     this.loaded = true;
-    if (Finance.settle() || needsPush) Store.save({ render: false });
+    // Una sola vez: los grupos a los que te sumaste antes quedan sumando tu parte a tus gastos
+    const adopted = this.provider === "numo" ? this.adoptJoined(Store.state.shared) : null;
+    if (Finance.settle() || needsPush || adopted) Store.save({ render: false });
     else {
       Store.persist();
       this.setStatus("synced");
@@ -413,6 +415,18 @@ export const Sync = {
   },
 
   /** Trae los grupos compartidos. Con { force: true } (al sumarse a uno) no espera a que se suba lo pendiente. */
+  /** Prende tu parte en los grupos a los que te sumaste antes (ver SharedPersonal.adoptJoined) y avisa. */
+  adoptJoined(groups) {
+    const adopted = SharedPersonal.adoptJoined(Store.state, groups);
+    if (adopted > 0)
+      this.ui.notify(
+        adopted === 1
+          ? "Tu parte del grupo al que te sumaste ahora entra sola en tus gastos."
+          : `Tu parte de los ${adopted} grupos a los que te sumaste ahora entra sola en tus gastos.`,
+      );
+    return adopted;
+  },
+
   async pullShared({ force = false } = {}) {
     if (this.provider !== "numo") return;
     if (!force && (this.running || this.status === "pending" || SharedCloud.pending(Store.state))) {
@@ -424,18 +438,12 @@ export const Sync = {
       const groups = (await SharedCloud.loadAll(stubs)).map(g => Schema.sharedEvent(g)).filter(Boolean);
       if (!force && (this.running || this.status === "pending")) return;
       // Una sola vez: los grupos a los que te sumaste antes quedan sumando tu parte a tus gastos
-      const adopted = SharedPersonal.adoptJoined(Store.state, groups);
+      const adopted = this.adoptJoined(groups);
       const before = JSON.stringify(Store.state.shared.filter(g => g.cloud));
       // Si no había nada que prender, la marca se guarda con el próximo cambio: guardar ahora solo por
       // ella podría pisar lo que se cargó en otro dispositivo
       if (!adopted && JSON.stringify(groups) === before) return;
       Store.state.shared = [...Store.state.shared.filter(g => !g.cloud), ...groups];
-      if (adopted > 0)
-        this.ui.notify(
-          adopted === 1
-            ? "Tu parte del grupo al que te sumaste ahora entra sola en tus gastos."
-            : `Tu parte de los ${adopted} grupos a los que te sumaste ahora entra sola en tus gastos.`,
-        );
       // Tu parte de lo que cargaron otros entra a tus gastos: eso sí se guarda en tu cuenta
       if (Finance.settle() || adopted) Store.save();
       else {

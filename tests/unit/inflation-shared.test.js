@@ -69,3 +69,42 @@ describe("gastos compartidos", () => {
     expect(text).toContain("Hecho con Numo. Usala gratis: https://numo.net.ar");
   });
 });
+
+describe("grupos que duran meses", () => {
+  it("la última fecha con movimiento es la del gasto o pago más nuevo", () => {
+    const ev = {
+      date: "2026-10-01",
+      items: [{ date: "2026-11-20" }, { date: "2026-10-05" }],
+      payments: [{ date: "2026-12-02" }],
+    };
+    expect(Shared.lastMove(ev)).toBe("2026-12-02");
+    expect(Shared.lastMove({ date: "2026-10-01", items: [{}], payments: [] })).toBe("2026-10-01");
+  });
+
+  it("quedar a mano no cierra el grupo: un gasto nuevo vuelve a abrir las cuentas", () => {
+    const members = [
+      { id: "a", name: "Ana" },
+      { id: "b", name: "Beto" },
+    ];
+    const item = (id, amount) => ({
+      id,
+      description: id,
+      amount,
+      currency: "ARS",
+      date: "2026-12-01",
+      payers: [{ m: "a", amount }],
+      split: { mode: "equal", among: ["a", "b"] },
+    });
+    const ev = Schema.sharedEvent({
+      name: "Depto",
+      currency: "ARS",
+      members,
+      items: [item("luz", 1000)],
+      payments: [{ id: "p", date: "2026-12-02", from: "b", to: "a", amount: 500, currency: "ARS" }],
+    });
+    expect(Shared.isSettled(ev)).toBe(true);
+    ev.items.push(item("gas", 2000));
+    expect(Shared.isSettled(ev)).toBe(false);
+    expect(Shared.transfers(ev)).toEqual([expect.objectContaining({ from: "b", to: "a", amount: 1000 })]);
+  });
+});

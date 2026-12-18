@@ -17,11 +17,10 @@ export const CompartidosViews = {
   compartidos() {
     const st = Store.state;
     const settled = new Map(st.shared.map(ev => [ev.id, Shared.isSettled(ev)]));
-    const list = [...st.shared].sort(
-      (a, b) => Number(settled.get(a.id)) - Number(settled.get(b.id)) || b.date.localeCompare(a.date),
-    );
+    // Un grupo no se cierra al quedar a mano (puede durar meses): van primero los que se movieron hace menos
+    const list = [...st.shared].sort((a, b) => Shared.lastMove(b).localeCompare(Shared.lastMove(a)));
     const status = ev => {
-      if (settled.get(ev.id)) return html`<span class="badge badge--muted">Saldado</span>`;
+      if (settled.get(ev.id)) return html`<span class="badge badge--muted">Al día</span>`;
       const mine = Shared.myBalances(ev);
       if (!Object.keys(mine).length) return html`<span class="badge badge--muted">A mano</span>`;
       const owes = Object.values(mine).some(b => b < 0);
@@ -40,11 +39,11 @@ export const CompartidosViews = {
       ${
         list.length
           ? html`<ul class="list">${list.map(
-              ev => html`<li><button type="button" class="item item--button${settled.get(ev.id) ? " item--off" : ""}" data-action="open-shared" data-id="${ev.id}">
+              ev => html`<li><button type="button" class="item item--button" data-action="open-shared" data-id="${ev.id}">
             <span class="avatar" aria-hidden="true">${icon("users")}</span>
             <span class="item__body">
               <span class="item__title"><span>${ev.name}</span>${status(ev)}</span>
-              <span class="item__meta">${Dates.formatShort(ev.date)} · ${ev.members.length} personas · ${ev.items.length} ${ev.items.length === 1 ? "gasto" : "gastos"}</span>
+              <span class="item__meta">${Dates.formatShort(Shared.lastMove(ev))} · ${ev.members.length} personas · ${ev.items.length} ${ev.items.length === 1 ? "gasto" : "gastos"}</span>
             </span>
             <span class="item__end"><span class="item__amount">${totals(ev)}</span></span>
           </button></li>`,
@@ -165,7 +164,7 @@ export const CompartidosViews = {
           }
         </section>
         <section class="card">
-          <header class="card__head"><h2 class="card__title">Para quedar a mano</h2>${settled && html`<span class="badge badge--muted">Saldado</span>`}</header>
+          <header class="card__head"><h2 class="card__title">Para quedar a mano</h2>${settled && html`<span class="badge badge--muted">Al día</span>`}</header>
           ${
             ev.items.length === 0
               ? html`<p class="small muted">Cuando cargues gastos, acá aparece quién le paga a quién.</p>`
@@ -183,7 +182,7 @@ export const CompartidosViews = {
                   </div>
                 </li>`;
                   })}</ul>`
-                : html`<p>Están todos a mano.</p>`
+                : html`<p>Están todos a mano.</p><p class="small muted">El grupo sigue abierto: podés seguir agregando gastos y se vuelve a calcular quién le paga a quién.</p>`
           }
           <ul class="mini-list mini-list--balances" aria-label="Saldo de cada uno">${rows.map(r => {
             const b = byCurrency(r);

@@ -800,7 +800,7 @@ test("gastos compartidos en varias monedas: cada gasto en su moneda, saldos por 
   await modal.locator('input[data-cur="USD"]').fill("1650");
   await expect(modal.locator("[data-convert-preview]")).toContainText(/Sofía → Mateo\s*\$\s?54\.000/);
   await modal.getByRole("button", { name: "Saldar así" }).click();
-  await expect(page.locator(".card__head .badge")).toHaveText("Saldado");
+  await expect(page.locator(".card__head .badge")).toHaveText("Al día");
   await expect(page.getByText("Todo pasado a ARS")).toBeVisible();
   expect(await app(page, n => n.Shared.isSettled(n.Store.state.shared.find(g => g.name === "Viaje a Brasil")))).toBe(
     true,
@@ -1170,5 +1170,68 @@ test("un grupo donde tu parte no entra en tus gastos ofrece sumarla desde el gru
   ).toEqual([15000]);
   await app(page, n => n.Router.go("movimientos"));
   await expect(page.locator(".item", { hasText: "Nafta · Viaje" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("un grupo que quedó a mano sigue abierto: se le pueden agregar gastos y no se apaga en la lista", async ({
+  context,
+}) => {
+  const { page, errors } = await open(context, new Map());
+  const modal = page.locator("#modal");
+  await app(page, n => {
+    n.Store.commit(state => {
+      state.shared = [
+        n.Schema.sharedEvent({
+          id: "depto",
+          name: "Depto",
+          currency: "ARS",
+          date: "2026-10-01",
+          members: [
+            { id: "m1", name: "Yo" },
+            { id: "m2", name: "Ana" },
+          ],
+          items: [
+            {
+              id: "luz",
+              description: "Luz",
+              amount: 10000,
+              date: n.Dates.today(),
+              payers: [{ m: "m1", amount: 10000 }],
+              split: { mode: "equal", among: ["m1", "m2"] },
+            },
+          ],
+          payments: [{ id: "p1", date: n.Dates.today(), from: "m2", to: "m1", amount: 5000, currency: "ARS" }],
+        }),
+        n.Schema.sharedEvent({
+          id: "viejo",
+          name: "Asado",
+          date: "2026-11-01",
+          members: [
+            { id: "m1", name: "Yo" },
+            { id: "m2", name: "Ana" },
+          ],
+          items: [],
+          payments: [],
+        }),
+      ];
+    });
+    n.Router.go("compartidos");
+  });
+  // El que se movió hace menos va primero, aunque esté a mano, y no se ve apagado
+  const rows = page.locator('[data-action="open-shared"]');
+  await expect(rows.first()).toContainText("Depto");
+  await expect(rows.first().locator(".badge")).toHaveText("Al día");
+  await expect(page.locator(".item--off")).toHaveCount(0);
+
+  await rows.first().click();
+  await expect(page.getByText("El grupo sigue abierto")).toBeVisible();
+  await page.locator('[data-action="add-shared-item"]').click();
+  await modal.locator('input[name="description"]').fill("Gas");
+  await modal.locator('input[name="amount"]').fill("4000");
+  await modal.locator('button[type="submit"]').click();
+  await expect(page.getByText("El grupo sigue abierto")).toHaveCount(0);
+  await expect(page.locator(".card__head .badge")).toHaveCount(0);
+  // Vuelve a decir quién le paga a quién: Ana le debe la mitad del gas
+  await expect(page.locator('[data-action="shared-pay"][data-from="m2"][data-amount="2000"]')).toBeVisible();
   expect(errors).toEqual([]);
 });

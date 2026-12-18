@@ -319,11 +319,17 @@ test("invitar con un link: entrar sin cuenta, elegir quién sos, ver el grupo, y
       n.SharedPersonal.sync(state);
     }),
   );
-  await app(ana, n => n.Sync.pullShared({ force: true }));
+  // Se prende apenas abre la app, sin esperar la próxima vuelta de sincronización
+  await expect.poll(() => app(ana, n => n.Sync.status)).toBe("synced");
+  await ana.reload();
   await expect(ana.getByText("Tu parte del grupo al que te sumaste ahora entra sola en tus gastos.")).toBeVisible();
   await expect.poll(() => app(ana, n => n.Store.state.expenses.filter(e => e.shared).length)).toBe(1);
   expect(await app(ana, n => n.Store.state.shared.find(g => g.cloud).personal)).toBe("auto");
   expect(await app(ana, n => n.Store.state.settings.sharedAutoJoined)).toBe(true);
+  await app(ana, n => {
+    n.UIState.sharedId = "33333333-3333-3333-3333-333333333333";
+    n.Router.go("compartido");
+  });
   expect(await app(ana, n => n.Cloud.isAnonymous)).toBe(false);
 
   // Ana carga sus datos para que le paguen
