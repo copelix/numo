@@ -75,6 +75,12 @@ export const Shared = {
   balances: ev => Split.balances(ev),
   transfers: ev => Split.transfers(ev),
   isSettled: ev => Split.isSettled(ev),
+  /** La última fecha con movimiento (el grupo, un gasto o un pago): los grupos pueden durar meses. */
+  lastMove: ev =>
+    [ev.date, ...(ev.items ?? []).map(it => it.date), ...(ev.payments ?? []).map(p => p.date)]
+      .filter(Boolean)
+      .sort()
+      .at(-1) ?? "",
   currencies: ev => Split.currencies(ev),
   /**
    * Lo que te toca de todos los gastos, en la moneda del grupo, para anotarlo en tus gastos.
